@@ -1,0 +1,4 @@
+// Game events. Parts such as sound and effects listen here and never touch the rules.
+const ears={};
+export const on=(name,fn)=>{(ears[name]??=[]).push(fn)};
+export const emit=(name,data={})=>{for(const k of[name,'*'])for(const fn of ears[k]||[])try{fn(data,name)}catch(e){console.warn(name,e)}};

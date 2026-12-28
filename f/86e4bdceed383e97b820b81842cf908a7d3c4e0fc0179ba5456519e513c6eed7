@@ -1,0 +1,13 @@
+#j-over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+#j-tension{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 42%,#0000 34%,#0a0302c4 100%)}
+#panel .jz{display:flex;justify-content:center;align-items:center;gap:14px;margin:0 0 6px}#panel .jz[hidden],#panel .jz [hidden]{display:none}
+#panel .jz s{text-decoration:none;font-size:26px;opacity:.75}
+.jf{min-width:92px;padding:3px 10px 5px;border-radius:5px;background:#0006;box-shadow:inset 0 0 0 1px #d9ad5566}.jf b{display:block;font-size:36px;line-height:1.1;font-weight:600;font-variant-numeric:tabular-nums}.jf i{font-style:normal;font-size:14px;opacity:.85}
+.jf.closeness{background:#6d1820}.jf.times b{color:#ff9c8f}
+.jz.jdone .jf{padding:1px 10px 3px}.jz.jdone .jf b{font-size:22px}
+.jsum{margin:4px 0;font-size:24px;font-weight:600;line-height:1.15}.jsum b{display:inline-block;font-size:46px;font-variant-numeric:tabular-nums}
+.jsum[data-tier=good]{color:#ffd98a}.jsum[data-tier=great]{color:#ffc24a;text-shadow:0 0 22px #ff9a30b0}
+#panel li{animation:j-in .28s cubic-bezier(.2,1.4,.4,1)}@keyframes j-in{from{opacity:0;transform:translateX(-18px)}}
+#panel.jbad{box-shadow:0 0 0 1px #b3202a,0 0 34px #b3202a88}
+.bar.jfull{box-shadow:0 0 0 1px #ffd98a,0 0 14px #ffb84aaa}.bar.jfull i{background:linear-gradient(90deg,#d9ad55,#ffe9b0,#d9ad55);background-size:200% 100%;animation:j-sheen 1.6s linear infinite}@keyframes j-sheen{from{background-position:200% 0}}
+@media(max-width:700px){.jf{min-width:74px}.jf b{font-size:28px}.jsum b{font-size:38px}#panel .jz{gap:8px}}

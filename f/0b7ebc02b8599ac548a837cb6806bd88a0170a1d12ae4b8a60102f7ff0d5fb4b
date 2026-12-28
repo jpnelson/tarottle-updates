@@ -1,0 +1,11 @@
+// Effects for juice.js, drawn by the Lantern engine. Same names as the game's juice/fx.js, so juice.js runs unchanged.
+export {overlay} from './overlay.js';
+export const makeSparks=T=>({add:p=>T.sparks.add(p),count:0,update(dt){this.count=T.sparks.step(dt)}});
+const RING='void main(){float t=P1.x,r=length(vQ),e=1.-pow(1.-t,3.),w=.16*(1.-t)+.015;float a=smoothstep(w,0.,abs(r-e*.92))+.07*smoothstep(e,0.,r)*(1.-t);o=vec4(P0.rgb*P0.rgb*a*2.6*(1.-t)*(1.-t),0.);}';
+export const makeRings=(T,scene)=>{const geo=new T.PlaneGeometry(2,2),pool=Array.from({length:8},()=>{const m=new T.Mesh(geo,new T.EffectMaterial({fragment:RING,depthTest:false}));m.visible=false;m.renderOrder=6;scene.add(m);return{m,t:1,d:1}});let i=0;
+  return{add(x,y,z,s,c,d=.5){const p=pool[i++%pool.length];p.t=0;p.d=d;p.m.position.set(x,y,z);p.m.scale.setScalar(s);p.m.material.p0=[...c,1];p.m.visible=true},
+    update(dt){for(const p of pool)if(p.m.visible){p.t+=dt/p.d;p.m.material.p1[0]=Math.min(1,p.t);if(p.t>=1)p.m.visible=false}}}};
+const GLINT='void main(){float t=P1.x,x=vT.x*.55+vT.y*.75-(t*1.9-.3);float a=exp(-x*x*70.)*.5+exp(-x*x*900.)*.5;o=vec4(P0.rgb*P0.rgb*a*1.3*sin(min(t,1.)*3.1416),0.);}';
+export const glintMaterial=(T,c)=>{const m=new T.EffectMaterial({fragment:GLINT,flat:true,p0:[...c,1]});m.uniforms={t:{get value(){return m.p1[0]},set value(v){m.p1[0]=v}}};return m};
+// The engine can burn any lit surface: burn goes from 0 to 1
+export const burnMaterial=(T,src)=>{const m=src.clone();m.burn=1e-4;m.side=T.DoubleSide;m.userData={u:{get value(){return m.burn},set value(v){m.burn=Math.max(1e-4,v)}}};return m};
