@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tarottle</title>
+<meta name="claude:search" content="Tarottle, a one-player tarot reading deckbuilder. Lay five antique Italian Soprafino tarot cards for each client to tip a brass balance between light and dark, finish close to the target, and build combos from Major Arcana hung in three frames. Four nights of three clients. A test build on the game's own WebAssembly engine, Lantern. Full 3D game with real 1880s card art in English.">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<link rel="stylesheet" href="font/fonts.css">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="ui/ui.css">
+<script type="importmap">{"imports":{"three":"./lantern.js"}}</script></head><body>
+<main id="stage"><canvas id="c" aria-hidden="true"></canvas><div id="shade"></div>
+<header id="hud" hidden><div class="pts"><p>Score <b id="pts"></b> <span id="quota"></span></p><div class="bar"><i id="fill"></i></div></div><p id="when"></p>
+<div class="tools"><button id="snd">Sound on</button><button id="full">Full screen</button><button id="help">Rules</button></div></header>
+<div id="quote" class="at" hidden></div><p id="read" class="at" aria-live="polite" hidden></p>
+<span class="badge at" hidden></span><span class="badge at" hidden></span><span class="badge at" hidden></span><div id="labels" aria-hidden="true" hidden></div><div id="tip" class="at" hidden></div><div id="offer" hidden></div>
+<section id="panel" hidden aria-live="polite"></section>
+<nav id="keys" aria-label="Cards"></nav>
+<section id="cover"><small id="version" style="position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));font-size:12px;opacity:.6">Version 10</small><div class="sheet"><div class="bill"><i class="crest"></i><h1>Tarottle</h1><p class="lead">Read the cards. Keep the balance.</p></div>
+<ol><li><b>Lay five cards for each client.</b> Wands and Cups are light, Swords and Coins are dark. You draw a fresh hand after every card. Pages, Knights, Queens and Kings weigh nothing, but each does something when you lay it.</li>
+<li><b>Move far, then come back.</b> Every step the scales move is <em class="pt">1 point</em>. Your score is points times <em class="cl">closeness</em>, so finish on the lit part of the dial: 3 for dead on, under the red gem, 2 for 1 off and 1 for 2 off. Anywhere else pays nothing.</li>
+<li><b>Hang Majors in the three frames.</b> Pick a Major, then a frame. They change the score, from left to right, and stay up for the whole run. Pick one up again to move it, or hang a new one over it. The old one goes back in your deck.</li></ol>
+<div class="go"><button id="begin" class="main" disabled>Setting the table…</button><button id="again" hidden>Start over</button></div>
+<p class="touch"><b>Touch:</b> press and hold a card to read it, tap it to play it.</p>
+<p class="kbd"><b>Keyboard:</b> number or arrow keys lift a card, and Enter plays it. With a Major picked up, 1 to 3 choose its frame. M changes the sound<span class="f">, F fills the screen</span>.</p>
+<i class="tail"></i>
+<p class="credit">Cards: tarot by Fratelli Avondo, about 1880. Scans © 2023 <a href="https://new.etteilla.org/en/decks/avondo-tarot/" target="_blank" rel="noopener">Etteilla Foundation</a>, <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>, cleaned, tinted and retitled in English. Sounds: public domain recordings from VSCO 2 and Freesound.</p><details class="credit"><summary>Portraits: 23 old paintings, from Wikimedia Commons</summary><ul id="paint"></ul></details></div></section>
+</main><script type="module" src="main.js"></script></body></html>
