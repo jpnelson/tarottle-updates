@@ -1,0 +1,16 @@
+#j-over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+#j-tension{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 42%,#0000 34%,#0a0302c4 100%)}
+/* The sum, in loose words: gold points times rose closeness */
+#panel .jz{display:flex;justify-content:center;align-items:baseline;gap:.45em;font-size:1.5em;line-height:1.1}#panel .jz[hidden],#panel .jz [hidden]{display:none}#panel .jz s{text-decoration:none}.jf{white-space:nowrap}.jf b{display:inline-block;font-weight:400;font-size:1.9em;line-height:1;font-variant-numeric:tabular-nums}.jf i{font-style:normal}.jf.points{color:var(--gold)}.jf.closeness{color:var(--rose)}
+#panel .jz.jdone{font-size:1.2em}.jz.jdone .jf b{font-size:1em}
+.jsum b{display:inline-block;font-weight:400;font-size:5.4em;line-height:.95;color:var(--cream);font-variant-numeric:tabular-nums}.jsum[data-tier=good] b,.jsum[data-tier=great] b{color:var(--gold);text-shadow:var(--dark),0 0 .25em #ff9a3088}.jsum[data-tier=great] b{text-shadow:var(--dark),0 0 .3em #ff9a30}
+#panel .jcap{min-height:2.5em;max-width:30em;text-wrap:balance}#panel:not(.jlive) .jcap{display:none}#panel.jbad .jz{color:var(--rose)}
+.tall .jsum b{font-size:4.5em}
+.bar.jfull{box-shadow:0 0 14px #ffb84aaa}.bar.jfull i{background:linear-gradient(90deg,#d9ad55,#ffe9b0,#d9ad55);background-size:200% 100%;animation:j-sheen 1.6s linear infinite}@keyframes j-sheen{from{background-position:200% 0}}
+/* What a card just did, written over it */
+.jhit{position:absolute;z-index:5;transform:translate(-50%,-50%);pointer-events:none;font-size:1.7em;line-height:1.05;white-space:nowrap;text-align:center;font-variant-numeric:tabular-nums;animation:j-hit .26s cubic-bezier(.2,1.7,.4,1)}
+.jhit::before{content:'';position:absolute;z-index:-1;inset:-.5em -.8em;background:radial-gradient(closest-side,#0a0302f2,#0a0302d0 55%,#0a030200)}.jhit small{display:block;font-size:.62em;color:var(--cream)}.jhit.pt{color:var(--gold)}.jhit.cl{color:var(--rose)}.jhit.tm{color:#fff1cc;text-shadow:var(--dark),0 0 .5em #ff9a30}.jhit.no{font-size:1.2em}
+.jhit.row{scale:calc(1 + var(--n)*.07);text-shadow:var(--dark),0 0 calc(var(--n)*.12em) #ff9a30}.jhit.row small{color:inherit}
+.tall .jhit{font-size:1.45em}.jhit.off{opacity:0;margin-top:-22px;transition:opacity .2s,margin .2s}@keyframes j-hit{from{transform:translate(-50%,10%) scale(.4);opacity:0}}
+@media(max-height:500px) and (orientation:landscape){.jsum b{font-size:2.3em}#panel .jz{font-size:1.15em}#panel .jz.jdone{font-size:1em}#panel .jcap{min-height:1.2em}}
+@media(prefers-reduced-motion:reduce){.jhit,.jhit.off{animation:none;transition:none}}
