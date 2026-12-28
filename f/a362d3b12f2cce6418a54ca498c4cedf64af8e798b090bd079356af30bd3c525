@@ -1,0 +1,96 @@
+// Scales, the rules. Plain cards move the scales, and every step moved is a point. Score is points times closeness. Majors sit in three slots and change all three.
+import {ruleOf,seatClient} from './clients/special.js';
+export const MAX=15,PER=3,SPOTS=5,HAND=4,SLOTS=3;
+// Difficulty. Each level is one full run: the score each night needs. Winning a level opens the next.
+export const LEVELS=[
+{n:'Apprentice',quota:[80,160,240,320]},
+{n:'Reader',quota:[100,220,320,420]},
+{n:'Seer',quota:[120,280,420,560]},
+{n:'Oracle',quota:[150,350,550,750]}];
+export const QUOTA=LEVELS[0].quota;
+export const quota=(S,n=S.nt)=>LEVELS[S.lv||0].quota[n];
+// How far from level the target sits, by night: nearest and furthest.
+export const AIM=[[2,5],[2,6],[3,7],[4,8]];
+const clamp=v=>Math.max(-MAX,Math.min(MAX,v)),rnd=n=>Math.random()*n|0;
+const mix=a=>{for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+export const SUITS=['Wands','Cups','Swords','Coins'];
+// Each Major gets the tally T: p points, x closeness, k multiplier, c cards laid, path positions of the scales, d steps off, i its slot, m the slots, S the game.
+// pre runs before scoring, f scores, post runs once every f is done, end after that. now is a line about its current state, for the card's note. b is the build it belongs to.
+const pairs=T=>T.c.slice(1).map((c,i)=>[T.c[i],c]),lit=c=>c.w>0,size=c=>Math.abs(c.w),has=(S,k)=>(ruleOf(S).slots?.(S.slots)??S.slots).some(id=>id&&S.all[id].m===k);
+export const BUILDS={pendulum:'Pendulum',exact:'Dead on',heavy:'Heavy hand',quiet:'Light touch',growth:'Growth',suits:'Suits and pairs',echo:'Echo',gamble:'Gamble'};
+export const M={
+fool:{n:'The Fool',b:'gamble',t:'Your last hand is a single card. 5 times the score.',f:T=>T.k*=5},
+magician:{n:'The Magician',b:'echo',t:'Dead on, repeats the Major on its left.',f:T=>{const l=T.m[T.i-1];if(!T.d&&l&&l!=='magician')T.run(T.i-1)}},
+priestess:{n:'High Priestess',b:'suits',t:'3 closeness if you lay all four suits.',f:T=>{if(new Set(T.c.map(c=>c.s)).size===4)T.x+=3}},
+empress:{n:'The Empress',b:'growth',t:'Your first card grows, for good. 4 points for each growth.',now:S=>`Growths so far: ${S.grown}.`,f:T=>T.p+=4*T.S.grown},
+emperor:{n:'The Emperor',b:'heavy',t:'8 points for each card bigger than the one before it.',f:T=>T.p+=8*pairs(T).filter(([a,b])=>size(b)>size(a)).length},
+hierophant:{n:'The Hierophant',b:'suits',t:'6 closeness if three cards in a row share a suit.',f:T=>{if(T.c.some((c,i)=>i>1&&c.s===T.c[i-1].s&&c.s===T.c[i-2].s))T.x+=6}},
+lovers:{n:'The Lovers',b:'suits',t:'2 closeness for each light and dark pair of one number.',f:T=>{const w=T.c.map(c=>c.w);w.forEach((v,i)=>{const j=v>0?w.indexOf(-v):-1;if(j>=0){w[j]=0;T.x+=2}})}},
+chariot:{n:'The Chariot',b:'pendulum',t:'12 points each time the scales cross level.',f:T=>{let n=0,o=0;for(const v of T.path){const g=Math.sign(v);if(g&&o&&g!==o)n++;if(g)o=g}T.p+=12*n}},
+strength:{n:'Strength',b:'heavy',t:'12 points for each card of 6 or more.',f:T=>T.p+=12*T.c.filter(c=>size(c)>5).length},
+hermit:{n:'The Hermit',b:'gamble',t:'Triples the score alone, doubles it beside one Major.',f:T=>T.k*=1+T.m.filter(k=>!k).length},
+wheel:{n:'Wheel of Fortune',b:'gamble',t:'Spins for each client. One spin in three triples the score.',now:S=>S.ph==='gain'?'':S.spin===3?'This client triples the score.':'Nothing extra for this client.',f:T=>T.k*=T.S.spin},
+justice:{n:'Justice',b:'exact',t:'2 closeness for each dead on in a row, with this one.',now:S=>`In a row so far: ${S.streak}.`,f:T=>{if(!T.d)T.x+=2*(T.S.streak+1)}},
+hanged:{n:'The Hanged Man',b:'pendulum',t:'Your first card moves the scales backwards, times 3. 1 closeness.',f:T=>T.x+=1},
+death:{n:'Death',b:'growth',t:'Destroys your last card, for good. 5 points for each one.',now:S=>`Destroyed so far: ${S.killed}.`,f:T=>T.p+=5*T.S.killed},
+temperance:{n:'Temperance',b:'pendulum',t:'Triples the score if light and dark cards alternate.',f:T=>{if(T.c.length>1&&pairs(T).every(([a,b])=>lit(a)!==lit(b)))T.k*=3}},
+devil:{n:'The Devil',b:'exact',t:'Triples the score, but only dead on pays.',pre:T=>{T.devil=T.i},f:T=>T.k*=3},
+tower:{n:'The Tower',b:'heavy',t:'25 points if the scales reach 10 on either side.',f:T=>{if(T.path.some(v=>Math.abs(v)>=10))T.p+=25}},
+star:{n:'The Star',b:'exact',t:'You finish 1 closer than you really are.',pre:T=>{if(T.d&&T.d<4){T.d--;T.x=3-T.d}}},
+moon:{n:'The Moon',b:'quiet',t:'7 points for each 1 or 2 you lay.',f:T=>T.p+=7*T.c.filter(c=>size(c)<3).length},
+sun:{n:'The Sun',b:'quiet',t:'Doubles the score if the scales never cross level.',f:T=>{if(!(T.path.some(v=>v>0)&&T.path.some(v=>v<0)))T.k*=2}},
+judgement:{n:'Judgement',b:'echo',t:'Points and closeness from your other Majors count twice.',post:T=>{T.p+=T.p-T.p0;T.x+=T.x-T.x0}},
+world:{n:'The World',b:'echo',t:'Doubles the score if both other Majors pay out.',end:T=>{if(T.m.every((k,j)=>k&&(j===T.i||T.paid[j])))T.k*=2}}};
+export const KEYS=Object.keys(M);
+// Works out the score for finishing d off the target.
+export const tally=(S,d)=>{const q=ruleOf(S);let m=S.slots.map(id=>id&&S.all[id].m);if(q.slots)m=q.slots(m);const L=[];
+  const T={S,p:S.pot,x:d>2?0:3-d,k:1,d,m,c:S.sp.map(id=>S.all[id]),path:S.path,paid:[],devil:-1,run:j=>{const i=T.i;T.i=j;M[m[j]].f?.(T);T.i=i}};
+  const step=(j,g)=>{const a=[T.p,T.x,T.k];T.i=j;g(T);const o=[];if(T.p!==a[0])o.push('+'+(T.p-a[0])+' points');if(T.x!==a[1])o.push('+'+(T.x-a[1])+' closeness');if(T.k!==a[2])o.push('×'+T.k/a[2]);if(o.length){T.paid[j]=1;L.push([M[m[j]].n,o.join(', '),j])}};
+  const all=h=>m.forEach((k,j)=>{if(k&&M[k][h])step(j,M[k][h])});
+  L.push(['Points',String(T.p)],['Closeness',`${T.x} (${d?d+' off':'dead on'})`]);
+  all('pre');
+  if(q.score){const x=T.x;q.score(T,S);if(T.x!==x)L.push([q.name,'Nothing pays'])}
+  if(T.devil>=0&&T.d){T.x=0;L.push(['The Devil','Not dead on, so nothing pays',T.devil])}
+  T.p0=T.p;T.x0=T.x;if(T.x){all('f');all('post');all('end')}
+  return{p:T.p*T.x*T.k,swing:T.p,x:T.x,k:T.k,d:T.d,near:T.x0,L}};
+// Closeness for finishing at v, before Majors add to it: 0 where nothing pays. Client rules and Majors that change what pays count. The dial's lit band follows it.
+export const nearAt=(S,v)=>Math.abs(v)>MAX?0:tally({...S,b:v,path:[...S.path,v]},Math.abs(v-S.goal)).near;
+// Clients are the deck's own court cards. l: wants a light reading, d: wants a dark one.
+const aim=n=>{const[a,b]=AIM[n],v=a+rnd(b-a+1);return v};
+// Where the scales would go if c were laid now. Use this for previews.
+export const to=(S,c)=>clamp(S.b+(!S.sp.length&&has(S,'hanged')?-3:1)*c.w);
+// Draws one plain card. Majors met on the way come too, on top of the hand and at most two at a time, so owning many never leaves you short of cards to lay.
+const pull=S=>{for(let g=0;g<80;g++){if(!S.draw.length)S.draw=mix(S.deck.filter(id=>!S.hand.includes(id)&&!S.sp.includes(id)&&!S.slots.includes(id)));if(!S.draw.length)return;
+  const id=S.draw.pop();if(S.all[id].w){S.hand.push(id);return}if(S.hand.filter(i=>S.all[i].m).length<2)S.hand.push(id)}};
+const deal=S=>{S.hand=[];S.sel=0;if(S.sp.length===SPOTS-1&&has(S,'fool')){pull(S);return}for(let i=0;i<(ruleOf(S).hand?.()??HAND);i++)pull(S)};
+// Hanging the Fool over the last hand still costs you that hand.
+const hung=(S,id)=>{S.sel=0;if(S.all[id].m==='fool'&&S.sp.length===SPOTS-1)deal(S)};
+export const say=v=>v===0?'level':(v>0?'light ':'dark ')+Math.abs(v);
+export const name=c=>c.m?M[c.m].n:`${say(c.w)[0].toUpperCase()+say(c.w).slice(1)}, ${SUITS[c.s]}`;
+export const art=c=>c.m||'wcsp'[c.s]+Math.abs(c.w);
+// The scanned deck has no Seven of Cups, Three of Coins or Ace of Wands, so those are never made.
+const exists=(s,n)=>n>0&&n<9&&!(s===1&&n===7||s===3&&n===3||s===0&&n===1);
+// The third card on offer is plain: half the time heavy (6 to 8), half the time light (1 or 2), so both kinds of deck can grow.
+const plain=()=>{for(;;){const n=rnd(2)?6+rnd(3):1+rnd(2),s=rnd(4);if(exists(s,n))return{w:s<2?n:-n,s}}};
+const grow=c=>{let n=Math.abs(c.w)+1;while(n<9&&!exists(c.s,n))n++;if(n>8)return 0;c.w=c.w>0?n:-n;return 1};
+const offer=S=>[...mix(KEYS.filter(k=>!S.deck.some(id=>S.all[id].m===k))).slice(0,2).map(m=>({m})),plain()];
+const seat=S=>{S.goal=aim(S.nt)*seatClient(S,S.cl===PER-1);S.spin=rnd(3)?1:3;S.b=0;S.pot=0;S.path=[0];S.sp=[];S.gone=0;S.grew=0;S.ph='play';deal(S)};
+// gone is the card Death took, grew the card the Empress grew. lv is the level, streak the readings in a row that ended dead on.
+const settle=S=>{S.res=tally(S,Math.abs(S.b-S.goal));S.pts+=S.res.p;S.best=Math.max(S.best||0,S.res.p);S.hand=[];S.streak=S.res.d?0:S.streak+1;
+  if(has(S,'empress')&&grow(S.all[S.sp[0]])){S.grew=S.sp[0];S.grown++}
+  if(has(S,'death')&&S.deck.filter(id=>S.all[id].w).length>6){S.gone=S.sp[SPOTS-1];S.deck=S.deck.filter(id=>id!==S.gone);S.killed++}
+  const end=S.cl===PER-1,Q=LEVELS[S.lv].quota;S.ph=!end?'after':S.pts<Q[S.nt]?'lost':S.nt===Q.length-1?'won':'after'};
+export const fresh=(lv=0)=>{const S={v:6,lv,grown:0,grew:0,streak:0,spin:1,all:{},deck:[],draw:[],hand:[],sp:[],slots:Array(SLOTS).fill(0),sel:0,killed:0,nid:1,b:0,goal:0,pot:0,path:[0],nt:0,cl:-1,pts:0,ph:'gain'};
+  for(const[s,w]of[[1,1],[0,2],[1,3],[0,4],[1,5],[3,-1],[2,-2],[2,-3],[3,-4],[2,-5]]){const id=S.nid++;S.all[id]={id,s,w};S.deck.push(id)}S.offer=offer(S);return S};
+export const act={
+  gain(S,k){if(S.ph!=='gain')return;if(S.offer[k]){const id=S.nid++;S.all[id]={...S.offer[k],id};S.deck.push(id);S.draw=S.draw.filter(i=>S.deck.includes(i));S.draw.push(id)}
+    if(S.cl===PER-1){S.cl=0;S.nt++;S.pts=0;S.slots=S.slots.map(()=>0)}else S.cl++;seat(S)},
+  lay(S,id){const k=S.hand.indexOf(id);if(S.ph!=='play'||k<0)return;const c=S.all[id];
+    if(c.m){const e=S.slots.indexOf(0);if(e<0)return;S.slots[e]=id;S.hand.splice(k,1);S.sel=0;hung(S,id);return}
+    S.hand.splice(k,1);const f=S.b;S.b=to(S,c);S.pot+=Math.abs(S.b-f);S.path.push(S.b);S.sp.push(id);ruleOf(S).laid?.(S,clamp);
+    if(S.sp.length===SPOTS)settle(S);else deal(S)},
+  swap(S,k){if(S.ph!=='play'||!S.sel)return;const id=S.sel;S.slots[k]=id;S.hand=S.hand.filter(i=>i!==id);S.sel=0;hung(S,id)},
+  // Two hung Majors trade places. The Magician cares which is on its left.
+  move(S,a,b){if(S.ph==='play')[S.slots[a],S.slots[b]]=[S.slots[b],S.slots[a]]},
+  on(S){if(S.ph==='after'){S.offer=offer(S);S.ph='gain'}}};
+export {clamp};
