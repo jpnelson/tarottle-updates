@@ -1,0 +1,123 @@
+// Tarottle sound. Every sound is a recording in sfx/; this file decides when and how each one plays.
+// As a game part: list './sound/sound.js' in parts.js. On its own: const s = createSound(); s.start(); s.hear('card.land', {}).
+// Sounds that Arsenal has not delivered yet (trigger, candle, candle-out, card-flip) stay silent; ../sound-source/arsenal.py puts deliveries in.
+// To swap a sound, replace its mp3 and keep the name. More takes of one sound: raise its count in TAKES.
+const TAKES={'card-land':5,'card-deal':5,'card-hover':3,'card-lay':3,'weight-light':3,'weight-dark':3,creak:3};
+const MAJORS=['fool','magician','priestess','empress','emperor','hierophant','lovers','chariot','strength','hermit','wheel','justice','hanged','death','temperance','devil','tower','star','moon','sun','judgement','world'];
+const ONE=['ui','begin','tick','settle','chain','cross-light','cross-dark','glint','dead-on','near-miss','two-off','far-off','tension','frame-hang','frame-lift','card-pick','count','court-wands','court-cups','court-swords','court-coins','total-none','total-small','total-good','total-great','shuffle','fan','card-burn','quota-full','client-in','client-out','night-start','night-won','game-lost','game-won','room'];
+const FILES=[...Object.entries(TAKES).flatMap(([k,n])=>Array.from({length:n},(_,i)=>`${k}-${i+1}`)),...ONE,...Array.from({length:10},(_,i)=>`score-${i+1}`),...MAJORS.map(k=>'major-'+k)];
+const SUIT={w:'court-wands',c:'court-cups',s:'court-swords',p:'court-coins'};// second letter of a court card's key
+const STEMS=['base','light','dark'],LOOP=48*3*60/84;// seconds; the files run 0.4 s past the loop so that mp3 padding leaves no gap
+const LOOPS={tension:6,room:24};
+const lim=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+export function createSound({base=new URL('./',import.meta.url),volume={}}={}){
+  const vol={master:.9,sfx:1,music:.55,room:.8,...volume},buf={},loading={};
+  let ac,bus,muted=false,started=false,failed=[];
+  // ---- Loading. Decoding works before the first click; only playing has to wait for it.
+  const boot=()=>{if(ac)return ac;
+    ac=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+    const g=(v,to)=>{const n=ac.createGain();n.gain.value=v;n.connect(to);return n};
+    const cap=ac.createDynamicsCompressor();cap.threshold.value=-8;cap.knee.value=6;cap.ratio.value=12;cap.attack.value=.002;cap.release.value=.18;cap.connect(ac.destination);
+    const master=g(vol.master,cap),sfx=g(vol.sfx,master),room=g(0,master),music=g(vol.music,master),duck=g(1,music),veil=ac.createBiquadFilter();
+    veil.type='lowpass';veil.frequency.value=16000;veil.Q.value=.3;veil.connect(duck);
+    bus={out:cap,master,sfx,room,music,duck,veil,stem:{}};
+    for(const[k,p]of[['base',0],['light',.35],['dark',-.35]]){const n=ac.createGain();n.gain.value=k==='base'?1:0;let to=veil;if(p&&ac.createStereoPanner){to=ac.createStereoPanner();to.pan.value=p;to.connect(veil)}n.connect(to);bus.stem[k]=n}
+    return ac};
+  const get=(name,file)=>loading[name]??=fetch(new URL(file,base)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}).then(b=>new Promise((y,n)=>boot().decodeAudioData(b,y,n))).then(b=>{
+      const d=b.getChannelData(0);let i=0;if(!LOOPS[name]&&!STEMS.includes(name)){while(i<d.length&&Math.abs(d[i])<.004)i++;i=Math.max(0,i-60)}// skip mp3 padding so hits are on time
+      return buf[name]={b,at:i/b.sampleRate}}).catch(e=>{failed.push(name);console.warn('Sound missing:',name,e.message)});
+  const load=async()=>{const q=[...FILES];await Promise.all(Array.from({length:6},async()=>{while(q.length){const n=q.shift();await get(n,`sfx/${n}.mp3`)}}))};
+  const loadMusic=()=>Promise.all(STEMS.map(n=>get(n,`music-${n}.mp3`)));
+  // ---- Playing one sound
+  const last={},lately={},live=new Set();
+  const pick=k=>{const n=TAKES[k];if(!n)return k;let i;do i=1+(Math.random()*n|0);while(n>1&&i===last[k]);last[k]=i;return`${k}-${i}`};
+  // gain, rate and pan as given; wait delays the start; vary spreads pitch and level a little; gap drops repeats closer than that many seconds
+  const play=(key,{gain=1,rate=1,pan=0,wait=0,vary=0,gap=.02}={})=>{if(!started||muted||!ac||ac.state!=='running')return null;const now=ac.currentTime;
+    if(now+wait-(lately[key]??-9)<gap||live.size>40)return null;const f=buf[pick(key)];if(!f)return null;lately[key]=now+wait;
+    const s=ac.createBufferSource(),g=ac.createGain();s.buffer=f.b;s.playbackRate.value=rate*(1+(Math.random()*2-1)*vary);g.gain.value=gain*(1+(Math.random()*2-1)*vary*2);s.connect(g);
+    if(pan&&ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=lim(pan,-1,1);g.connect(p);p.connect(bus.sfx)}else g.connect(bus.sfx);
+    s.start(now+wait,f.at);const v={s,g,stop(t=.2){const n=ac.currentTime;try{g.gain.cancelScheduledValues(n);g.gain.setValueAtTime(g.gain.value,n);g.gain.linearRampToValueAtTime(0,n+t);s.stop(n+t+.02)}catch{}}};live.add(v);s.onended=()=>live.delete(v);return v};
+  const to=(param,v,t)=>{if(!ac)return;const n=ac.currentTime;param.cancelScheduledValues(n);param.setTargetAtTime(v,n,Math.max(.005,t/3))};
+  // ---- Music: three parts in step. The base always plays; light and dark come up with the scales.
+  let playing=false,back=0,hush=1,side={light:0,dark:0};
+  const loop=(name,out,len)=>{const f=buf[name];if(!f)return null;const s=ac.createBufferSource();s.buffer=f.b;s.loop=true;s.loopStart=.1;s.loopEnd=.1+len;s.connect(out);return s};
+  const startMusic=async()=>{await loadMusic();if(playing||!started)return;playing=true;const t=ac.currentTime+.08;for(const k of STEMS)loop(k,bus.stem[k],LOOP)?.start(t,.1);bus.duck.gain.value=0;settleMusic(2.5)};
+  const settleMusic=(t=1)=>{clearTimeout(back);back=0;if(bus)to(bus.duck.gain,hush,t)};
+  const duck=(v,hold,rel=1.2)=>{if(!bus)return;clearTimeout(back);to(bus.duck.gain,v*hush,.12);back=setTimeout(()=>settleMusic(rel),hold*1000)};
+  const lean=b=>{if(!playing)return;const s=lim(b/9,-1,1),l=.1+.9*Math.max(0,s),d=.1+.9*Math.max(0,-s);
+    if(Math.abs(l-side.light)>.02){side.light=l;to(bus.stem.light.gain,l,1.8)}if(Math.abs(d-side.dark)>.02){side.dark=d;to(bus.stem.dark.gain,d,1.8)}};
+  // ---- Tension under the last card
+  let tense=null;const tension=on=>{if(!started||!!on===!!tense)return;if(on){if(muted||!buf.tension)return;const g=ac.createGain();g.gain.value=0;g.connect(bus.sfx);const s=loop('tension',g,LOOPS.tension);s.start(0,.1);to(g.gain,1,2.2);tense={s,g};to(bus.veil.frequency,900,1.2)}
+    else{const{s,g}=tense;tense=null;to(g.gain,0,.18);s.stop(ac.currentTime+.6);to(bus.veil.frequency,16000,1.6)}};
+  // ---- Game events
+  let suit=[],motif=null,quotaAt=-9,nightAt=-9,sig=0,peak=0,heard={},whole=0;
+  const t=()=>ac?ac.currentTime:0;
+  const sign=(key,gain=1,wait=0)=>{motif?.stop(.35);motif=play('major-'+key,{gain,wait,gap:.05})};
+  const E={
+    'game.start':()=>{start();play('begin')},
+    'ui.click':()=>play('ui',{vary:.04}),
+    'ui.back':()=>play('ui',{rate:.9}),
+    'ui.hover':()=>play('card-hover',{vary:.08,gap:.05}),
+    'ui.select':()=>play('card-pick',{gain:.8}),
+    'night.start':()=>{hush=1;settleMusic(3);nightAt=t();play('night-start');play('shuffle',{wait:.7,gain:.8})},
+    'client.in':()=>{tension(0);play('client-in',{wait:t()-nightAt<1?1.7:.15})},
+    'client.out':()=>play('client-out',{gap:.5}),
+    'card.deal':d=>play(d.kind==='offer'&&TAKES['card-flip']?'card-flip':'card-deal',{wait:(d.n||0)*.07,pan:d.kind==='offer'?-.4+.4*(d.n||0):-.35+.2*(d.n||0),vary:.06,gap:.03}),
+    'card.lay':()=>play('card-lay',{vary:.05}),
+    'card.land':d=>play('card-land',{pan:((d.i??2)-2)*.16,vary:.05,gain:d.last?1.15:1}),
+    // a court card acts: the sound of its suit, and a note that rises from Page to King. It is heard again, softer, when that card scores.
+    'court.act':d=>{const k=suit[d.i??0]=SUIT[d.key?.[1]]||'court-wands',p=((d.i??2)-2)*.16;play(k,{pan:p,vary:.02});play('score-'+(3+(d.rank||0)*2),{gain:.5,wait:.12,pan:p});duck(.5,.9)},
+    'card.burn':()=>{play('card-burn');duck(.4,1.6)},
+    // bigger numbers are bigger weights: deeper and louder
+    'row.grow':d=>{for(let k=1;k<=(d.n||2);k++)play('score-'+(k*2-1),{gain:.3+.05*k,wait:.07*(k-1),pan:((d.i??2)-2)*.16})},// a run of notes, one more for each card in the row
+    'weight.land':d=>{const w=Math.abs(d.w||3),lit=(d.w||0)>0;play(lit?'weight-light':'weight-dark',{rate:1.16-w*.045,gain:.62+w*.065,pan:lit?.3:-.3,vary:.02});if(w>4)duck(.6,.3,.8)},
+    'scales.move':d=>{const by=Math.abs(d.to-d.from);if(by>2)play('chain',{gain:lim(by/7,.3,1.1),wait:.1,vary:.08})},
+    'needle.tick':d=>{const s=d.speed??.5,off=Math.abs((d.v??0)-(d.goal??goal()));play('tick',{rate:1+.5*lim(1-off/8,0,1),gain:.45+.55*s,vary:.03,gap:.028})},// ticks rise as the needle nears the target
+    'needle.cross':d=>play(d.to>0||d.to==='light'?'cross-light':'cross-dark',{gain:.8,pan:d.to>0||d.to==='light'?.25:-.25,gap:.35}),
+    'scales.settle':d=>{if(!d.last){play('settle',{vary:.04});if(!d.off)play('glint',{gain:.7});return}
+      tension(0);if(d.off===0){play('dead-on');duck(.12,2.6,2)}else if(d.off===1){play('near-miss');duck(.35,1.4)}else if(d.off===2){play('two-off');duck(.5,1)}else{play('far-off');duck(.35,1.3)}},
+    tension:d=>tension(d.on),
+    'major.hang':d=>{const k=d.c?.m||d.key,p=((d.slot??1)-1)*.3;if(d.swap)play('frame-lift',{pan:p});play('frame-hang',{pan:p,wait:d.swap?.18:.02});if(k)sign(k,.6,.24);duck(.55,1.2)},
+    'major.lay':d=>{sign(d.key,.6,.05);duck(.55,1.2)},// laid in the reading, not hung
+    'frame.knock':d=>play('frame-hang',{gain:.35,rate:1.15,pan:((d.slot??1)-1)*.3,vary:.06,gap:.12}),
+    'score.start':()=>{tension(0);duck(.45,1.2)},
+    'score.step':d=>{play('score-'+lim(d.n||1,1,10),{gain:d.slot==null&&d.spot==null?1:.7});if(d.spot!=null&&suit[d.spot])play(suit[d.spot],{gain:.6});duck(.45,1.4)},
+    'major.trigger':d=>{sign(d.key,1);play('trigger',{gain:.6,rate:1+.12*(d.slot||0)});duck(.35,1.5)},
+    // one card pays: a small weight and the next note up, for closeness an octave higher and thinner. Rates here are whole octaves, so the notes stay in the key of the music
+    'score.hit':d=>{const n=d.n||1,k=n>10?8+(n-8)%3:n,p=((d.i??2)-2)*.16,near=d.kind==='closeness';play('count',{gain:.5,rate:.95+.04*Math.min(n,10),pan:p,vary:.02});play('score-'+k,{gain:near?.34:.45,rate:near?2:1,pan:p})},
+    'score.count':d=>play('count',{rate:.85+.75*lim(d.t||0,0,1),gain:.55+.35*(d.t||0),gap:.045}),
+    'score.total':d=>{motif?.stop(.5);const q=d.quota||75,part=d.p/q,k=!d.p?'total-none':part>=.5||d.dead&&part>=.34?'total-great':part>=.2||d.dead?'total-good':'total-small';play(k);if(k==='total-good'||k==='total-great')play('candle',{wait:.12});duck(k==='total-none'?.4:.25,k==='total-great'?2.4:1.3);
+      if(d.pts>=q&&d.pts-d.p<q)setTimeout(()=>{if(t()-quotaAt>3&&!ended)E['quota.full']()},750);ended=false},
+    'quota.full':()=>{quotaAt=t();play('quota-full',{gain:.9});duck(.3,1.8)},
+    'night.won':()=>{ended=true;play('night-won',{wait:.9});duck(.08,4.6,2.5)},
+    'game.won':()=>{ended=true;play('game-won',{wait:.9});duck(0,9.5,3)},
+    'game.lost':()=>{ended=true;play('game-lost',{wait:.8});hush=.3;duck(0,7,4)},
+    'offer.open':()=>{tension(0);play('fan',{gain:.9})},
+    'offer.take':d=>{if(d.c?.m)sign(d.c.m,.75,.05);play(d.c?'card-pick':'ui')},
+    'candle.out':()=>play('candle-out',{vary:.05,gap:.1}),
+    mute:d=>mute(d.on)};
+  let ended=false,goal=()=>0;
+  const hear=(name,d={})=>{heard[name]=1;const f=E[name];if(f)try{f(d||{})}catch(e){console.warn('Sound',name,e)}};
+  // Called each frame with the beam: creaks where it turns back, and ticks if nobody else sends them.
+  const beam=(show,vel,b=show)=>{lean(b);if(!started)return;const s=Math.sign(vel);if(Math.abs(vel)>peak)peak=Math.abs(vel);
+    if(s&&s!==sig){if(sig&&peak>7)play('creak',{gain:lim(peak/26,.25,1),rate:lim(1.15-peak*.008,.8,1.15),vary:.06,gap:.5});sig=s;peak=0}
+    const w=Math.round(show);if(w!==whole){whole=w;if(!heard['needle.tick']&&Math.abs(vel)>.8)E['needle.tick']({v:w,speed:lim(Math.abs(vel)/20,0,1)})}};
+  // ---- Start, mute, volume
+  const wake=()=>{if(started&&!muted&&!document.hidden&&ac.state!=='running')ac.resume().catch(()=>{})};
+  const start=()=>{boot();if(started)return wake();started=true;ac.resume?.().catch(()=>{});for(const k of['pointerdown','keydown','touchend'])addEventListener(k,wake,{passive:true});
+    document.addEventListener('visibilitychange',()=>document.hidden?ac.suspend():wake());
+    get('room','sfx/room.mp3').then(()=>{loop('room',bus.room,LOOPS.room)?.start(0,.1);to(bus.room.gain,vol.room,3)});startMusic()};
+  const mute=on=>{muted=!!on;if(!ac)return;to(bus.master.gain,muted?0:vol.master,.12);if(muted)tension(0);else wake()};
+  const setVolume=v=>{Object.assign(vol,v);if(!bus)return;for(const k of['sfx','music','room'])to(bus[k].gain,vol[k],.1);if(!muted)to(bus.master.gain,vol.master,.1)};
+  return{hear,play,start,mute,lean,beam,setVolume,load,loadMusic,events:Object.keys(E),files:FILES,failed,get goal(){return goal},set goal(f){goal=f},get context(){return ac},get buffers(){return buf},get bus(){return bus},get tense(){return!!tense},stop(){for(const v of live)v.stop(.15);motif=null;tension(0)}}}
+
+// The part the game loads.
+export default async ctx=>{
+  const s=createSound();ctx.own?.add('sound');s.goal=()=>ctx.state?.()?.goal??0;
+  s.mute(ctx.muted?.()??false);s.load().then(()=>s.loadMusic());
+  ctx.on('*',(data,name)=>s.hear(name,data));
+  const skip='#begin,#keys button,#offer .cap,#offer .none,#snd';
+  ctx.stage?.addEventListener('click',e=>{const b=e.target.closest?.('button');if(b&&!b.matches(skip))s.hear('ui.click')});
+  window.tarottleSound=s;
+  return{update(){const q=ctx.scales?.();if(q)s.beam(q.show,q.vel,ctx.state?.()?.ph==='play'?q.show:0)}}};
