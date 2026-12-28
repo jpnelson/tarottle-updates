@@ -1,0 +1,20 @@
+#j-over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+#j-tension{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 42%,#0000 34%,#0a0302c4 100%)}
+#panel .jz{display:flex;justify-content:center;align-items:center;gap:14px;margin:0 0 6px}#panel .jz[hidden],#panel .jz [hidden]{display:none}
+#panel .jz s{text-decoration:none;font-size:26px;opacity:.75}
+.jf{min-width:92px;padding:3px 10px 5px;border-radius:5px;background:#0006;box-shadow:inset 0 0 0 1px #d9ad5566}.jf b{display:block;font-size:36px;line-height:1.1;font-weight:600;font-variant-numeric:tabular-nums}.jf i{font-style:normal;font-size:14px;opacity:.85}
+.jf.closeness{background:#6d1820}.jf.times b{color:#ff9c8f}
+.jz.jdone .jf{padding:1px 10px 3px}.jz.jdone .jf b{font-size:22px}
+.jsum{margin:4px 0;font-size:24px;font-weight:600;line-height:1.15}.jsum b{display:inline-block;font-size:46px;font-variant-numeric:tabular-nums}
+.jsum[data-tier=good]{color:#ffd98a}.jsum[data-tier=great]{color:#ffc24a;text-shadow:0 0 22px #ff9a30b0}
+#panel li{animation:j-in .28s cubic-bezier(.2,1.4,.4,1)}@keyframes j-in{from{opacity:0;transform:translateX(-18px)}}
+#panel.jbad{box-shadow:0 0 0 1px #b3202a,0 0 34px #b3202a88}
+.bar.jfull{box-shadow:0 0 0 1px #ffd98a,0 0 14px #ffb84aaa}.bar.jfull i{background:linear-gradient(90deg,#d9ad55,#ffe9b0,#d9ad55);background-size:200% 100%;animation:j-sheen 1.6s linear infinite}@keyframes j-sheen{from{background-position:200% 0}}
+@media(max-width:700px){.jf{min-width:74px}.jf b{font-size:28px}.jsum b{font-size:38px}#panel .jz{gap:8px}}
+/* What a card just did, written on the card. Points gold, closeness red, multipliers white on red */
+.jhit{position:absolute;z-index:5;transform:translate(-50%,-50%);pointer-events:none;padding:2px 10px 3px;border-radius:5px;background:#160c09ee;box-shadow:0 0 0 1px #d9ad5588,0 4px 14px #000a;color:var(--cream);font-size:24px;font-weight:600;line-height:1.15;white-space:nowrap;text-align:center;font-variant-numeric:tabular-nums;animation:j-hit .26s cubic-bezier(.2,1.7,.4,1)}
+.jhit small{display:block;font-size:14px;font-weight:400}.jhit.pt{color:#ffcf5c}.jhit.cl{color:#ffb0a4;background:#5a121aee}.jhit.tm{color:#fff;background:#8c1c26f2}.jhit.no{color:#cbbfae;font-size:17px}.jhit small{color:var(--cream)}
+.jhit.off{opacity:0;margin-top:-22px;transition:opacity .2s,margin .2s}@keyframes j-hit{from{transform:translate(-50%,10%) scale(.4);opacity:0}}
+#panel.jlive ul{display:none}#panel.jlive{padding:10px 18px 10px;width:min(460px,calc(100% - 20px))}#panel .jcap{margin:0;min-height:2.6em;font-size:16px;line-height:1.3}#panel:not(.jlive) .jcap{display:none}
+@media(max-width:700px){.jhit{font-size:20px;padding:1px 7px 2px}.jhit small{font-size:12.5px}.jhit.no{font-size:15px}#panel .jcap{font-size:15px}}
+@media(prefers-reduced-motion:reduce){.jhit,.jhit.off{animation:none;transition:none}}

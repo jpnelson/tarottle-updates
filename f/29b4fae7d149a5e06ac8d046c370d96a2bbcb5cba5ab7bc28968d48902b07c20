@@ -1,0 +1,15 @@
+// Who painted each client. [painter, picture, year]. All are out of copyright by age; the files come from Wikimedia Commons, cropped and toned.
+export const PAINTINGS={
+groom:['Vasily Tropinin','The Guitarist','1832'],lamplighter:['Gerrit van Honthorst','A Boy Blowing on a Firebrand','1621-22'],
+soldier:['Théodore Géricault','Portrait Study','about 1818'],coachman:['Unknown American painter','Portrait of a Man','about 1810'],
+gambler:['Gustave Courbet','The Desperate Man','1843'],forger:['John Singleton Copley','Nathaniel Hurd','about 1765'],
+merchant:['Unknown painter','Portrait of a Sailor (Paul Cuffe?)','about 1800'],smuggler:['Unknown painter','The Brigand Gasparone','1800s'],
+poet:['Théodore Géricault','Portrait of a Young Man','about 1818'],waiter:['Vasily Tropinin','Pyotr Sokolov','1833'],
+suitor:['Orest Kiprensky','Yevgraf Davydov','1809'],doctor:['Ilya Repin','Vsevolod Garshin','1884'],
+student:['Jean-Auguste-Dominique Ingres','François-Marius Granet','1807'],actor:['Angelica Kauffman','David Garrick','1764'],
+deserter:['Ilya Repin','A Shy Peasant','1877'],courier:['Frans Hals','Portrait of a Man','1648-50'],
+landlord:['Jean-Auguste-Dominique Ingres','Monsieur Bertin','1832'],singer:['Élisabeth Vigée Le Brun','Giuseppina Grassini','1803'],
+sailor:['Mårten Eskil Winge','Portrait of a Bearded Man','1800s'],widow:['Justus Sustermans','Portrait of a Widow','1600s'],
+mother:['Friedrich von Amerling','Italian Mother with Child','about 1840-45'],twin:['John Everett Millais','The Twins','1876'],
+judge:['Painter not confirmed','William Murray, Earl of Mansfield','1700s'],
+};
