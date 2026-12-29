@@ -1,0 +1,301 @@
+// Tarottle: the rules drive a flat-on table where every card, frame and weight is a real 3D object.
+import * as T from 'three';
+import {makeRoom,environment,load,rounded,V,CW,CH,A} from './room.js';
+import {fresh,act,canHang,canLay,ending,tally,nearAt,M,C,COURTS,SUITS,LEVELS,quota,to,per,hidden,canFlip,owns,PAY,COST,TR,spots,target,off as gap,works,say,name,art,clamp,lean,run} from './rules.js';
+import {ALL} from './clients/clients.js';import {ruleOf,clientOf,askOf,says} from './clients/special.js';
+import {PAINTINGS} from './clients/portraits/credits.js';
+import {on,emit} from './bus.js';import {SHORT} from './labels.js';import * as detail from './detail.js';import {makeShop,lire,NUMBER} from './shop.js';import {sym} from './symbols.js';
+const $=s=>document.querySelector(s),still=matchMedia('(prefers-reduced-motion:reduce)').matches,KEY='tarottle-3d-1',J=(t,d)=>{if(!own.has(t))emit(t,d)};// J: a part can take over the timing of an event by adding its name to ctx.own
+const R=new T.WebGLRenderer({canvas:$('#c'),antialias:true,powerPreference:'high-performance'});R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;R.toneMapping=T.NeutralToneMapping;R.toneMappingExposure=1;
+const cam=new T.PerspectiveCamera(20,1,5,80),w=makeRoom(),S3=w.S;let S,intro=null,W=1,H=1,tall=false,mx=0,my=0,now=0,hot=null,hx=0,hy=0,busy=0,snap=1,show=0,vel=0,swinging=0,parts=[],panel=null,started=false;
+// ---- Layout: the same room, arranged wide or tall ----
+let seats=5,sixth=0;// places in the reading: Judgement opens a sixth, and all of them move closer together. sixth eases from 0 to 1 as it opens
+const wide={box:[16.7,10.5],cy:0,table:-2.05,rig:[0,1.75,1],dado:-.75,frame:i=>[-7.12+i*1.76,2.05,1],client:[6.05,-.24,2.2,-.85],rail:[7.35,1.3],spot:(i,n=seats)=>n>5?[(i-2.5)*1.2,-.77,1.44,1]:[(i-2)*1.4,-.77,1.44,1],hand:(i,n)=>{const p=n>5?1.36:n>4?2.2:2.5;return[(i-(n-1)/2)*p-(n>5?0:n>4?.1:.45),n>5?-2.72:-2.98,4.2,.92]},deck:[-5.95,-.93,.7,1],read:[-6.15,-3.02,4.2],offer:i=>[(i-1)*3.3,.75,6,1.3],peek:[-5.95,-2.02,.7],offTop:3.1,offBot:-.72,capW:3.1,none:-3.1,shelf:[5.25,2.12,-2.86,1.13,.95],candles:[[-3.75,-1.5,.9],[3.9,-1.6,1.25],[7.9,-1.9,.5]],orb:[-7.5,-.3,.9],books:[7.75,.3,.8]};
+const high={box:[8.15,15.2],cy:-.75,table:-3.0,rig:[0,.45,.92],dado:-1.5,frame:i=>[-2.98+i*1.94,3.72,1.08],client:[2.95,3.72,1.36,-3.16],rail:[7.7,1.2],spot:(i,n=seats)=>n>5?[(i-2.5)*1.25,-1.692,1.34,1.07]:[(i-2)*1.5,-1.66,1.34,1.1],hand:(i,n)=>{const s=n>5?1.02:n>4?1.16:1.34;return[(i-(n-1)/2)*Math.min(1.8,(7.3-CW*s)/(n-1||1)),-5.25,4.2,s]},deck:[3,-9,0,.8],read:[0,-3.62,3.4],offer:i=>[(i-1)*2.18,1.1,6,1.12],peek:[2.88,1.22,-2.5],offTop:3.3,offBot:-.2,capW:2.1,none:-4.4,shelf:[2.88,1.4,-2.86,.74,1.16],candles:[[-3.45,-1.9,.5],[3.5,-1.9,.75],[20,-2,.5]],orb:[20,0,1],books:[20,0,1]};
+const L=()=>tall?high:wide;
+// ---- Cards ----
+// Every point of a card takes the depth of the card's middle, so two tilted cards overlap cleanly and never cut through each other.
+const flat=m=>{m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvec4 mid=projectionMatrix*modelViewMatrix*vec4(0.,0.,0.,1.);gl_Position.z=mid.z/mid.w*gl_Position.w;')};return m};
+const shape=rounded(CW,CH,.07),face=new T.ShapeGeometry(shape,6),body=new T.ExtrudeGeometry(shape,{depth:.022,bevelEnabled:false,curveSegments:6});body.translate(0,0,-.022);{const p=face.attributes.position,u=face.attributes.uv;for(let i=0;i<p.count;i++)u.setXY(i,p.getX(i)/CW+.5,p.getY(i)/CH+.5)}
+const tx={},texOf=k=>tx[k]??=load('art/'+k+'.webp'),paper=o=>flat(new T.MeshStandardMaterial({roughness:.58,envMapIntensity:.42,...o})),edge=paper({color:'#d9cba8'}),gilt=paper({color:'#c8923e',metalness:.8,roughness:.35,envMapIntensity:1}),backM=paper({map:texOf('back')});
+const makeCard=k=>{const g=new T.Group(),e=new T.Mesh(body,M[k]?gilt:edge),f=new T.Mesh(face,paper({map:texOf(k)})),b=new T.Mesh(face,backM);f.position.z=.003;b.rotation.y=Math.PI;b.position.z=-.025;e.castShadow=true;f.receiveShadow=b.receiveShadow=true;g.add(e,f,b);g.userData={k,t:1};return g};
+const held=new Map(),gone=[];// id -> card object
+const deckG=new T.Group();for(let i=0;i<10;i++){const c=makeCard('back');c.children[1].material=backM;c.position.z=i*.035;c.position.x=(i%3)*.012;deckG.add(c)}S3.add(deckG);
+const frames=[0,1,2].map(w.frame),cframe=w.frame();// the client looks out of an old mirror
+const mirror=w.mirror(cframe),faces={},faceOf=k=>faces[k]??=load('clients/portraits/'+k+'.webp');
+const omen=new T.Mesh(w.ghost.geometry,new T.MeshBasicMaterial({color:'#ffe9b8',transparent:true,opacity:.5,depthWrite:false}));omen.position.z=-.195;omen.visible=false;w.rig.add(omen);
+w.candles=[w.candle(1.1,9),w.candle(1.5,11),w.candle(.8,0)];
+const veil=new T.Mesh(new T.PlaneGeometry(60,40),new T.MeshBasicMaterial({color:'#0a0604',transparent:true,opacity:0,depthWrite:false,toneMapped:false}));veil.position.z=4.4;veil.renderOrder=5;S3.add(veil);
+// ---- Sound: a few soft synthesised knocks and bells ----
+let ac,mute=false;const snd=(kind,p=1)=>{if(mute||!started)return;try{ac??=new AudioContext();if(ac.state==='suspended')ac.resume();const t=ac.currentTime,o=ac.createGain();o.connect(ac.destination);
+  if(kind==='card'||kind==='slide'){const n=ac.createBuffer(1,ac.sampleRate*.12,ac.sampleRate),d=n.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=n;f.type='bandpass';f.frequency.value=kind==='card'?1500:3200;f.Q.value=.7;s.connect(f);f.connect(o);o.gain.value=.35;s.start(t);return}
+  const list=kind==='bell'?[[880*p,.16,1.2],[1318*p,.07,.8],[2217*p,.03,.4]]:kind==='brass'?[[210*p,.14,.35],[563*p,.06,.5],[1190*p,.025,.3]]:[[120,.25,.18]];
+  for(const[f,g,l]of list){const q=ac.createOscillator(),e=ac.createGain();q.frequency.value=f;e.gain.setValueAtTime(g,t);e.gain.exponentialRampToValueAtTime(.0004,t+l);q.connect(e);e.connect(o);q.start(t);q.stop(t+l)}}catch{}};
+const own=new Set();// what parts have taken over: 'sound', or the name of an event
+{const hear=(n,f)=>on(n,d=>{if(!own.has('sound'))f(d)});hear('ui.hover',()=>snd('slide'));hear('ui.select',()=>snd('slide'));hear('card.land',()=>snd('card'));hear('major.hang',()=>snd('card'));hear('weight.land',d=>snd('brass',d.w>0?1.25:.85));hear('offer.take',()=>snd('card'));hear('score.step',d=>snd('bell',.7+d.n*.09));hear('score.total',d=>snd(d.p?'bell':'thud',1.5));hear('game.start',()=>snd('bell',.8));hear('client.in',()=>snd('slide'))}
+// ---- Gold sparks for a good reading ----
+const NP=140,pp=new Float32Array(NP*3).fill(99),pv=Array.from({length:NP},()=>V(0,0,0)),pg=new T.BufferGeometry();pg.setAttribute('position',new T.BufferAttribute(pp,3));const spark=new T.Points(pg,new T.PointsMaterial({color:'#ffd27a',size:.075,transparent:true,blending:T.AdditiveBlending,depthWrite:false}));spark.frustumCulled=false;S3.add(spark);let life=0;
+const burst=()=>{if(still)return;const[x,y]=L().rig;life=1.6;for(let i=0;i<NP;i++){const a=Math.random()*6.3,v=1+Math.random()*4;pv[i].set(Math.cos(a)*v,Math.sin(a)*v+1.5,Math.random()*2.5);pp.set([x,y+.8,.3],i*3)}};
+// ---- Game to table ----
+const away=()=>S.ph==='gain'||S.ph==='shop';// no client at the table
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+const want=()=>{const l=L(),m=new Map();if(S.ph==='gain'&&started)S.offer.forEach((c,i)=>m.set('o'+i,{c,at:l.offer(i),z:1,kind:'offer',i}));if(S.ph==='shop'&&started)for(const q of shop.cards())m.set('s'+q.i+art(q.c),{...q,z:1,kind:'offer'});
+  S.slots.forEach((id,i)=>{if(id){const[x,y,s]=l.frame(i);m.set(id,{c:S.all[id],at:[...w.seat(x,y),s],kind:'slot',i})}});
+  if(!away())S.sp.forEach((id,i)=>{if(id!==S.cut||held.has(id))m.set(id,{c:S.all[id],at:l.spot(i),kind:'spot',i,lean:1})});if(!intro&&arriving!=='new')S.hand.forEach((id,i)=>m.set(id,{c:S.all[id],at:l.hand(i,S.hand.length),kind:'hand',i,n:S.hand.length}));return m};
+let targets=new Map();
+// A point of the stage, in pixels, at depth z, seen from where the camera rests
+let down=0;const plane=(px,py,z)=>{const l=L(),t=Math.tan(cam.fov*Math.PI/360),d=Math.max(l.box[1]/2/t,l.box[0]/2/t/cam.aspect),c=Math.cos(EL),s=Math.sin(EL),a=(px/W*2-1)*t*cam.aspect,b=(1-(py-down)/H*2)*t,vy=-s+b*c,vz=-c-b*s,n=(z-c*d)/vz;return[a*n,l.cy+s*d+vy*n]};
+let turning=false;// the Hand Mirror waits for a number to turn
+const shop=makeShop({w,scene:S3,emit,mark:t=>mark(t),sym,name,art,still,scr:(...a)=>scr(...a),plane,state:()=>S,started:()=>started,busy:()=>busy||!!intro||!!arriving,layout:L,save,sync:()=>sync(),leave:()=>{emit('shop.leave',{});sit(()=>act.leave(S))}});
+// A new client's question stands large where the hand goes, and the hand is dealt once it leaves: at a tap, a key, or after the time it takes to read. again: asked for once more, with the hand already dealt.
+let arriving='',arriveT=0;const arrive=(again='')=>{clearTimeout(arriveT);arriving=again||'new';arriveT=setTimeout(leave,1500+55*(askOf(S).ask.length+(ruleOf(S).t||'').length));sync()};
+const leave=()=>{if(!arriving)return false;clearTimeout(arriveT);arriving='';sync();return true};
+const sync=()=>{seats=Math.max(spots(S),S.sp.length);shop.draw();shop.measure();targets=want();let k=0;for(const[id,o]of[...held])if(!targets.has(id)){held.delete(id);o.userData.bye=0;gone.push(o)}
+  for(const[id,q]of targets){let o=held.get(id);if(o&&o.userData.k!==art(q.c)){S3.remove(o);held.delete(id);o=0}if(!o){o=makeCard(art(q.c));const[dx,dy,dz]=L().deck;o.position.set(q.kind==='offer'?q.at[0]:dx,q.kind==='offer'?-7:dy,q.kind==='offer'?5:dz+1.5+k*.03);o.rotation.y=Math.PI;o.userData.wait=k*.07;emit('card.deal',{id,c:q.c,kind:q.kind,n:k++});S3.add(o);held.set(id,o)}
+    if(o.userData.kind&&o.userData.kind!==q.kind)o.userData.t=0;o.userData.kind=q.kind;o.userData.id=id}
+  {const k=away()?null:S.who;mirror.show(k,k&&faceOf(k))}
+  weights();zone();marks();hud();place()};
+// The steps that pay light their lamps on the dial, brightest where balance is 3. Grey while a client's rule stops all pay.
+const FAR=4;let paying=[];
+const zone=()=>{const on=!away()&&!hidden(S),band=g=>[...Array(FAR*2+1)].map((_,i)=>g+i-FAR),at=[...new Set([...band(S.goal),...works(S,'lovers')?band(-S.goal):[]])],ns=on?S.ph==='play'?at.map(v=>nearAt(S,v)):at.map(v=>nearAt({...S,path:S.path.slice(0,-1)},v)):[],off=on&&!ns.some(n=>n);
+  paying=at.map((v,i)=>({v,n:Math.abs(v)>15?0:off?Math.max(0,3-gap(S,v)):Math.min(3,ns[i]||0),off})).filter(q=>q.n>0)};
+// What each of those steps multiplies the points by, written round the rim: ×3 over the target, smaller numbers beside it.
+const marks=()=>{const e=$('#marks'),l=started&&!arriving&&!intro&&S.ph==='play'?paying.filter(q=>!q.off):[];e.hidden=!l.length;const h=l.map(q=>`<b class="m${q.n}" data-v="${q.v}">×${q.n}</b>`).join('');if(h!==e.dataset.h){e.dataset.h=h;e.innerHTML=h}};
+const placeMarks=()=>{for(const b of $('#marks').children){const v=+b.dataset.v,g=works(S,'lovers')&&v*S.goal<0?-S.goal:S.goal,a=A(g+(v-g)*(tall?2.3:1.9)),r=v===g?2.86:Math.abs(a)<.13?2.74:tall?2.42:2.36,[x,y]=(pt.set(Math.sin(a)*r,Math.cos(a)*r,-.2),w.rig.localToWorld(pt),scr(pt.x,pt.y,pt.z));b.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`}};
+// The weights in the pans: one for each number laid, and one for each number that acted from a frame, whose id starts with h.
+// A weight goes in the pan its card moved the scales to, which the Star and the Hanged Man can turn. S.way keeps that for the laid ones.
+const way=id=>{const h=String(id)[0]==='h',n=h?+id.slice(1):id,o=h&&S.open.find(o=>o[1]===n);return o?(o[4]-o[3])*(Math.abs(o[4]-o[3])===o[2]?1:-1)||S.all[n].w:S.way?.[n]||face_(n)};
+// Which side a number shows. The Hand Mirror turns one for a reading: S.turned remembers it until the next client, also once the rules have turned it back
+const face_=id=>S.all[id].w*(S.turned===id&&S.flipped!==id?-1:1);
+const weights=()=>{const wt=id=>face_(+String(id).replace('h','')),side=id=>way(id)>0,ids=away()?[]:[...S.open.slice(0,intro?intro.n:9).map(o=>'h'+o[1]),...S.sp].filter(wt);w.pans.forEach((p,i)=>{const mine=ids.filter(id=>side(id)==!!i);const old=p.userData.balls;for(const b of old.filter(b=>!mine.includes(b.userData.id)))p.remove(b);p.userData.balls=mine.map((id,j)=>{let b=old.find(b=>b.userData.id===id);const r=.085+.022*Math.abs(wt(id));if(!b){b=new T.Mesh(new T.SphereGeometry(r,28,20),wt(id)>0?w.pearl:w.onyx);b.castShadow=true;b.userData={id,y:1.1};p.add(b)}const x=[0,-.3,.3,-.12,.17,-.2,.24,.02,-.06,.3][j],z=[.12,0,0,-.25,-.22,.28,.27,-.02,.3,-.1][j];b.position.x=x;b.position.z=z;b.userData.rest=-p.userData.h-.125+r+.17*(x*x+z*z);return b})})};
+const hud=()=>{const on=started;$('#hud').hidden=!on;const pts=S.pts-unpaid();$('#pts').textContent=pts;$('#quota').textContent=`of ${quota(S)}`;$('#lire').innerHTML=lire((S.lire||0)-unpaid.pay());$('#fill').style.width=Math.min(100,pts/quota(S)*100)+'%';
+  const lit=i=>i<S.cl||i===S.cl&&['after','lost','won'].includes(S.ph);
+  $('#when').innerHTML=S.cl<0?`<span class="nt">${LEVELS[S.lv].n}</span>`:`<span class="nt">${['First','Second','Third','Fourth'][S.nt]||`Night ${S.nt+1}`}${S.nt<4?' night':''}</span><span class="pips" role="img" aria-label="Client ${S.cl+1} of ${per(S)}">${[...Array(per(S))].map((_,i)=>`<i class="${lit(i)?'on':i===S.cl?'now':''}"></i>`).join('')}</span>`;const c=!away()&&clientOf(S);nameplate(on&&c);
+  $('#stage').classList.toggle('ask',on&&!!arriving);$('#read').hidden=!on||S.ph!=='play';if(S.ph==='play')$('#read').innerHTML=reading();offers();badges();labels();peek();
+  $('#keys').innerHTML=S.ph==='play'&&on&&!intro&&!arriving?S.hand.map(id=>`<button data-id="${id}">${name(S.all[id])}${doing(S.all[id])?'. '+doing(S.all[id]):run(S,S.all[id])>1?`. Points ×${run(S,S.all[id])}`:''}</button>`).join(''):''};
+const mark=detail.mark;
+// What a Major or a court card does, in words. Plain cards have none.
+const doing=c=>c.m?M[c.m].t:c.e?C[c.e].t:'';
+const BADGE={moon:()=>`+${2*Math.max(0,-lean(S))} points`,sun:()=>`+${2*Math.max(0,lean(S))} points`,death:()=>`+${4*S.killed} points`,justice:()=>`${S.streak} in a row`,kw:()=>C.kw.now?.(S)?.match(/\+\d+ points/)?.[0]};
+const badges=()=>{const on=started&&!away();document.querySelectorAll('.badge').forEach((e,i)=>{const c=on&&S.slots[i]&&S.all[S.slots[i]],k=c&&(c.m||c.e);e.hidden=!k;if(k){const v=BADGE[k]?.();e.innerHTML=v?`<b class="k-${SHORT[k][0]}">${v}</b>`:amount(k)}})};
+// The effect of every card in hand: in full beside it on a wide table, one short line under it on a tall one, where holding or picking a card puts its words in the bar.
+// A crowded hand or a very low screen has room for the amounts only.
+// Numbered cards say it all at their foot, so nothing repeats it.
+const amount=k=>{const[g,a]=SHORT[k],q=a.match(/^(\+\d+) (.*)$/);return`<b class="k-${g}">${q?`${q[1]} <i>${q[2]}</i>`:a.replace('Score ','<i>Score</i> ')}</b>`};
+const touch=matchMedia('(pointer:coarse)').matches;let read=false;try{read=!!localStorage.getItem(KEY+'-read')}catch{}
+// A number that would carry on a row of one side glows instead (runCalls in juice.js).
+const labels=()=>{const on=started&&S.ph==='play'&&!intro&&!arriving,few=S.hand.length>5||H<500,box=$('#labels');box.hidden=!on;box.className=few?'few':'';if(!on)return;
+  box.innerHTML=S.hand.map(id=>{const c=S.all[id],k=c.m||c.e;const t=S.flipped===id;return`<div data-id="${id}"${drag?.id===id?' hidden':''}>${t?`<b class="k-n">${say(c.w)}</b>`:turning&&canFlip(S,id)?`<b class="k-n">to ${say(-c.w)}</b>`:k?amount(k)+(few||tall?'':sym(SHORT[k][2])):''}</div>`}).join('')};
+const placeLabels=()=>{const few=$('#labels').className;for(const e of $('#labels').children){const q=targets.get(+e.dataset.id);if(!q)continue;const[x,y,z,s]=q.at,f=q.i-(q.n-1)/2,yy=y-f*f*.045,dx=CW*s/2,dy=CH*s/2;let px,py;
+  if(tall){[px,py]=scr(x-Math.sign(f)*.05*Math.abs(f),yy-dy-.05-Math.abs(f)*.035,z);e.style.width='max-content';px=Math.max(3,Math.min(W-e.offsetWidth-3,px-e.offsetWidth/2));py+=4}
+  else if(q.n>5){[px,py]=scr(x,yy+dy,z);e.style.width='max-content';px-=e.offsetWidth/2;py-=e.offsetHeight*.4}
+  else{[px,py]=scr(x+dx,yy,z);const[r]=scr(x+(q.n>4?2.2:2.5)-dx,yy,z);e.style.width=r-px-16+'px';px+=9;py-=e.offsetHeight/2}
+  e.style.transform=`translate(${px}px,${py}px)`}};
+// A short word from the table when a card can't hang. It takes the place of the reading for a moment.
+let note='',noteT=0;const tell=t=>{note=t;clearTimeout(noteT);noteT=setTimeout(()=>{note='';if(S.ph==='play'){hud();place()}},2600);hud();place()};
+let hungOnce=false;try{hungOnce=!!localStorage.getItem(KEY+'-hung')}catch{}
+// What the reading has earned so far, and nothing the dial already shows. The rest is there for screen readers. A tall table has no room for a client's special rule by the portrait, so it stands here.
+let lastPot=0;const reading=()=>{if(note)return`<em>${note}</em>`;const{pot,b}=intro||S,up=pot-lastPot,dim=hidden(S),rule=ruleOf(S).t,hint=intro||pot||arriving?'':tall&&touch&&!read?'Hold a card to read it':hungOnce?'':tall?'Drag a card up to a frame to hang it':'Lay a card, or drag one to a frame';lastPot=pot;
+  const now=pot&&!dim?nearAt(S,endAt()??b):null;
+  return`${pot?`<span class="pot${up>0?' up':''}"><b>${pot}</b> ${pot===1?'point':'points'}${up>0?`<i>+${up}</i>`:''}${now===null?'':` <span class="now m${now}">×${now}</span>`}</span>`:''}${hint?`<em>${hint}</em>`:''}${tall&&rule&&!arriving?`<small class="rule">${rule}${dim?` It is ${S.goal>0?'light':'dark'}.`:''}</small>`:''}<span class="sr">Scales ${say(b)}, target ${dim?(S.goal>0?'light':'dark')+', hidden':say(S.goal)+(works(S,'lovers')?' or '+say(-S.goal):'')}.</span>`};
+const offers=()=>{const q=$('#offer'),on=started&&S.ph==='gain';q.hidden=!on;if(!on)return;const nw=S.cl===per(S)-1,n=nw?S.nt+1:S.nt;
+  q.innerHTML=`<div class="head"><h2>${nw?`Night ${S.nt+1} is done. `:''}Choose a card</h2><p>${nw||S.cl<0?`Night ${n+1} needs a score of ${quota(S,n)} from ${NUMBER[per(S)]} clients.${nw?' Your frames stay as they are.':''}`:'It will be in your next hand.'}</p></div>${S.offer.map((c,i)=>`<button class="cap" data-o="${i}" aria-label="${name(c)}. ${doing(c)}">${c.m||c.e?detail.effect(doing(c)):''}</button>`).join('')}<div class="gloss">${[...new Set(S.offer.flatMap(c=>detail.terms(doing(c))))].map((k,i,l)=>detail.meaning(k,l.length>1)).join('')}</div><button class="act none" data-o="none">Take nothing</button>`;place()};
+// ---- Playing ----
+// read: a Major goes into the reading, as one of the five cards. Without it he hangs in the first empty frame.
+const NOLAST='The Fool cannot be the last card. Hang it instead';
+const play=(id,read)=>{if(S.ph!=='play'||busy)return;aboutTrinket(null);leave();const c=S.all[id];if(read){S.sel=0;pinned=false}tipFor(null);if(c.m&&read&&!canLay(S,id)){sync();return tell(NOLAST)}
+  if(c.m&&!read&&!S.slots.includes(0)){S.sel=S.sel===id?0:id;emit('ui.select',{id,c});sync();if(S.sel)pinTip(id);return}
+  const from=S.b,mv=S.mv,spot=S.sp.length,had=S.deck,raced=S.raced,frame=S.slots.indexOf(id);if(frame>=0)emit('frame.lift',{id,c,slot:frame});S.sel=0;turning=false;shop.see();const w0=face_(id);act.lay(S,id,read);shop.keep();const shut=S.ph!=='play'&&S.open.length>0,b=shut?S.open[0][3]:S.b,pot=S.pot-(shut?S.open.reduce((a,o)=>a+o[2],0):0),end=S.ph!=='play'&&!shut,cuts=c.e==='ks'?S.sp.slice(0,spot).filter(i=>had.includes(i)&&!S.deck.includes(i)):[];if(c.m&&!read){const k=S.slots.indexOf(id);emit('major.hang',{id,c,slot:k});awake(k,id,raced,from)}else{if(c.w)(S.way||={})[id]=Math.sign(S.lay||c.w);emit('card.lay',{id,c:w0&&w0!==c.w?{...c,w:w0}:c,i:spot,last:end,did:S.did||[],got:S.got?.[spot]||0});emit('scales.move',{from,to:b,goal:target(S,b),off:gap(S,b),pot,last:end,round:round(from,b,c.w?S.lay:c.e==='cw'?mv:0)});swinging=1;for(const i of cuts)emit('card.cut',{id:i,c:S.all[i],by:id})}save();if(S.ph!=='play')wind();sync()};
+// The reading is over: the hung cards act, then the score.
+const wind=()=>{if(!S.open.length)return total();busy=1;paid=false;intro={n:0,b:S.open[0][3],pot:S.pot-S.open.reduce((a,o)=>a+o[2],0)};const G=S;later(still?.3:1.5,()=>closing(G))};
+// With the World the scales are a circle of 31 places. by is how far a card pushed: this says how many times the needle went round for it, and which way.
+const round=(from,to,by)=>by&&works(S,'world')?Math.round((by-(to-from))/31):0;
+// Hung numbers and courts act one by one after the fifth card, before the score. The rules have already done it all; intro holds what has been shown so far.
+const waits=[],later=(s,f)=>waits.push([s,f]);// in game time
+const closing=G=>{if(!intro)return;if(S!==G){intro=null;return}const[slot,id,points,from,to]=S.open[intro.n++],last=intro.n===S.open.length;intro.b=to;intro.pot+=points;emit('frame.act',{slot,id,c:S.all[id],text:C[S.all[id].e]?.d||'',points,from,to,last});emit('scales.move',{from,to,goal:target(S,to),off:gap(S,to),pot:intro.pot,last,round:S.all[id].w&&points>Math.abs(to-from)?round(from,to,points*way('h'+id)):0});swinging=1;
+  if(S.all[id].e==='ks'&&S.cut===S.sp.at(-1))emit('card.cut',{id:S.cut,c:S.all[S.cut],by:id});if(last)intro=null;sync();if(last)total();else later(still?.35:.95,()=>closing(G))};
+const total=()=>{busy=1;paid=false;const D=lead();if(D)D.settled().then(score);else setTimeout(score,still?300:1500)};
+// The few that help a hand or a number still to come act as the reading begins, or as they are hung.
+const soon=slots=>{const up=ruleOf(S).slots?.(S.slots)??S.slots;for(const i of slots){const id=up[i],c=id&&S.all[id];if(C[c?.e]?.soon)emit('frame.act',{slot:i,id,c,text:C[c.e].d,points:0,from:S.b,to:S.b,last:false})}};
+// The Emperor and the Chariot change the dial itself, so they show themselves as they start to work.
+const table=(slots,raced,was)=>{const up=ruleOf(S).slots?.(S.slots)??S.slots;for(const i of slots){const id=up[i],c=id&&S.all[id];if(c?.m==='emperor'||c?.m==='chariot'&&S.raced&&!raced)emit('frame.act',{slot:i,id,c,text:SHORT[c.m][1],points:c.m==='chariot'?Math.abs(S.goal?was+15*Math.sign(S.goal):0):0,from:S.b,to:S.b,last:false})}};
+// What a Major does to the table as he is hung, once he hangs there.
+const awake=(k,id,raced,was)=>later(still?.1:.7,()=>{if(S.slots[k]===id&&S.ph==='play'){soon([k]);table([k],raced,was)}});
+const choose=k=>{if(S.ph!=='gain'||!started)return;emit('offer.take',{c:k==='none'?null:S.offer[+k],i:k});sit(()=>act.gain(S,k==='none'?-1:+k))};
+const sit=go=>{pinned=false;aboutTrinket(null);const nt=S.nt;S.way={};S.turned=0;turning=false;shop.reset();go();save();sync();if(S.nt!==nt||S.cl===0)emit('night.start',{nt:S.nt,quota:quota(S)});emit('client.in',{who:S.who,goal:S.goal,nt:S.nt,cl:S.cl});if(S.ph==='play'){arrive();const G=S,cl=S.cl;later(.75,()=>{if(S===G&&S.ph==='play'&&S.cl===cl){soon([0,1,2]);table([0,1,2],0,0)}})}};
+let paid=false;const lead=()=>parts.find(q=>q.score),unpaid=()=>!paid&&S.res&&['after','lost','won'].includes(S.ph)?S.res.p:0;unpaid.pay=()=>unpaid.on()?(S.res.pay||0)+(S.res.night||0):0;unpaid.on=()=>!paid&&S.res&&['after','lost','won'].includes(S.ph);
+const score=()=>{const r=S.res,p=$('#panel'),off=gap(S),D=lead(),G=S;if(!r)return;busy=1;J('score.start',{res:r,off});let i=0,skip=false;p.hidden=false;p.innerHTML='<ul></ul>';p.onclick=()=>{skip=true};const u=p.firstChild;
+  const next=()=>{if(i<r.L.length){const[a,b,j,at]=r.L[i++],li=document.createElement('li');li.innerHTML=`<b>${a}</b><span>${mark(b)}</span>`;u.append(li);J('score.step',{n:i,of:r.L.length,name:a,text:b,slot:j??null,spot:at??null});if(at!=null){const o=held.get(S.sp[at]);if(o)o.userData.pop=1}if(j!=null){const o=held.get(S.slots[j]);if(o)o.userData.pop=1;J('major.trigger',{key:S.all[S.slots[j]]?.m,slot:j,id:S.slots[j],text:b,n:i})}else if(at!=null&&S.all[S.sp[at]].m)J('major.trigger',{key:S.all[S.sp[at]].m,slot:null,spot:at,id:S.sp[at],text:b,n:i});setTimeout(next,skip||still?40:620)}else finish()};
+  const finish=()=>{if(S!==G)return;p.onclick=null;busy=0;paid=true;if(!D&&(r.p&&!off||r.p>60))burst();J('score.total',{p:r.p,swing:r.swing,x:r.x,k:r.k,off,dead:!off,pts:S.pts,quota:quota(S)});if(S.ph==='lost')emit('game.lost',{nt:S.nt,pts:S.pts});else if(S.ph==='won')emit('game.won',{});else if(S.cl===per(S)-1)emit('night.won',{nt:S.nt});const q=quota(S),pay=S.res.pay||0,extra=S.res.night||0;hud();
+    {const z=shop.shatter();if(z)emit('trinket.break',{key:z.k,x:z.x,y:z.y,z:z.z})}if(pay+extra)emit('lire.pay',{n:pay+extra});
+    const end=S.ph==='lost'?`<p>The night ends ${q-S.pts} short of the ${q} it needed.</p>`:S.ph==='won'?'<p>Four nights, and every client heard what they needed.</p>':S.gone||S.cut?(S.cut?`<p>The King of Swords took the ${S.sp.filter(i=>i!==S.gone&&!S.deck.includes(i)).map(i=>name(S.all[i])).join(' and the ')} for good.</p>`:'')+(S.gone?`<p>Death takes the ${name(S.all[S.gone])} for good.</p>`:''):'';
+    p.insertAdjacentHTML('beforeend',`${D?'':`<div class="big">Score ${r.p}</div>`}<p class="says">“${says(S)}”</p>${!D&&(r.k>1||r.x)?`<p>${mark(r.swing+' points')} × ${mark(r.x+' balance')}${r.k>1?' × '+r.k:''}</p>`:''}${sym(end)}${S.broke?`<p>The ${TR[S.broke].n} shattered.</p>`:''}${pay+extra?`<p class="pay">${pay?`${off?off+' off':'Dead on'} pays ${lire(pay)}`:''}${extra?`${pay?', and the night':'The night pays'} ${lire(extra)}`:''}</p>`:S.ph==='after'?`<p class="pay none">${off>2?`${off} off pays no lire`:'No lire this time'}</p>`:''}<button class="main" id="next">${S.ph==='after'?S.cl===per(S)-1?'Visit the shop':'Choose a new card':S.ph==='won'&&S.lv<LEVELS.length-1?`Play on as ${LEVELS[S.lv+1].n}`:'Start a new game'}</button>`);$('#next').onclick=()=>{p.hidden=true;if(S.ph==='after')act.on(S);else S=fresh(Math.min(LEVELS.length-1,S.lv+(S.ph==='won')));shop.reset();turning=false;save();sync();emit(S.ph==='shop'?'shop.open':'offer.open',{offer:S.offer})};$('#next').focus({preventScroll:true})};
+  if(D)D.score(r,p,{pts:S.pts,quota:quota(S),burned:S.gone}).catch(e=>console.warn('Score',e)).then(finish);else next()};
+// ---- Card notes ----
+// What a card would do, from what the player can see: a hidden target stays hidden.
+// A court card only gets a line when it moves the scales or pays points at once.
+const secret=c=>c.e==='cc'&&hidden(S),moves=c=>c.w||!!c.e&&!secret(c)&&to(S,c)!==S.b;
+// Where the scales would end if the reading stopped now, or right after c is laid, once the hung cards have acted. null while that would give away a hidden target.
+// The game right after c is laid, as [the game, the points it earned, where the scales went].
+let seenLay=[];const laidNow=c=>{const k=[S,S.sp.length,S.b,S.slots.join(),c.id];if(k.every((v,i)=>v===seenLay[0]?.[i]))return seenLay[1];const E=structuredClone(S);act.lay(E,c.id,true);seenLay=[k,E];return E};
+let seenEnd=[];const endAt=c=>{const k=[S,S.sp.length,S.b,S.slots.join(),c?.id];if(k.every((v,i)=>v===seenEnd[0]?.[i]))return seenEnd[1];const sly=hidden(S)&&[...S.slots,c?.id].some(id=>id&&S.all[id].e==='cc');let v=null;if(!sly){let E=S;if(c&&!c.m)E=laidNow(c);v=ending(E).b}seenEnd=[k,v];return v};
+const foresee=c=>{if(c.m)return'';const v=to(S,c),n=laidNow(c).got.at(-1),e=endAt(c),d=gap(S,e??0);if(c.e&&(c.e==='ks'||secret(c)||!n))return'';return`<span class="gain">${mark(`+${n} ${n===1?'point':'points'}`)}${v===S.b||e===null||hidden(S)||d>(S.tr?.includes('lode')?3:2)?'':d?`, ${d} off`:', dead on'}</span>`};
+let tipId=null,pinned=false;
+// A numbered card says it all itself, so its note is only what it would earn. The dial's thin needle shows where it would go.
+const tipFor=(id,pin,acts=[],say='')=>{if(pinned&&id===null&&S.sel)return;trk=null;shop.look(null);pinned=false;tipId=id;const q=targets.get(id);if(!q||q.kind==='offer'||busy){detail.hide();tipId=null;placeTip();return}const c=q.c,plain=!c.m&&!c.e;
+  if(plain&&q.kind==='spot'){detail.hide();placeTip();return}
+  detail.fill({...detail.ofCard(c,S),...(plain&&!pin?{n:''}:{}),next:q.kind==='hand'?foresee(c):q.kind==='slot'&&!c.m?C[c.e]?.soon?'Acts as each reading begins.':'Acts as each reading ends.':'',say,acts},{word:!(pin&&q.kind==='slot'&&H<500)});placeTip()};
+const pinTip=id=>{const up=S.slots.includes(id),full=up||!S.slots.includes(0),m=S.all[id].m,lay=(up||m)&&canLay(S,id),acts=[];
+  if(lay)acts.push({label:'Lay it',main:1,run:()=>play(id,1)});if(!full)acts.push({label:lay?'Hang it':'Use the first empty frame',run:()=>hang(S.slots.indexOf(0))});
+  tipFor(id,1,acts,`<p class="do">${up?lay?'Lay it to use it once and free the frame, or pick another frame.':'Pick another frame to move it.':lay?full?'Lay it for this client, or pick a frame to replace its card.':'Lay it for this client, or hang it for the whole run.':m?NOLAST+'.':full?'Pick a frame to replace its card.':'Pick a frame.'}</p>`);pinned=true};
+// ---- Trinkets on the shelf ----
+// Pointing at one shows its note; a click or a tap keeps the note open, with its button if it has one.
+// The lire counter has a note too: what each result pays now. It opens and closes like a trinket's, under the name lire.
+const paysAt=d=>{const only=S.ph==='play'&&(d&&works(S,'devil')||d===2&&S.who==='judge');return only?0:Math.max(0,Math.min(COST.most,(owns(S,'lode')?4:3)-d))+(!d&&owns(S,'purse')?PAY.purse:0)};
+const lireNote=()=>({n:'Lire',t:'Each client pays you for how close you finish.',say:`<span class="rates">${[0,1,2,3].filter(d=>d<3||paysAt(d)).map(d=>`<span>${d?d+' off':'Dead on'}</span>${paysAt(d)?lire(paysAt(d)):'<span>nothing</span>'}`).join('')}<span>Night won</span>${lire(PAY.night)}</span><span>Spend them in the shop after each night.</span>`});
+let trk=null;const aboutTrinket=(k,full)=>{const was=trk;trk=k;shop.look(k);if(!k){if(was&&tipId===null)detail.hide();return}pinned=!!full;tipId=null;
+  if(k==='lire')detail.fill(lireNote());else{const e=shop.note(k,full);detail.fill({...detail.ofTrinket(k,S),...e,acts:(e.acts||[]).map(a=>({...a,run:()=>useTrinket(k)}))})}placeTrinket()};
+const placeTrinket=()=>{const own=()=>{const q=$('#lire').getBoundingClientRect(),o=$('#stage').getBoundingClientRect();return{foot:[q.left-o.left+q.width/2,q.bottom-o.top+4]}},p=trk&&(trk==='lire'?own():shop.spot(trk)),t=$('#tip');if(!p||t.hidden)return;t.style.transform=`translate(${Math.max(6,Math.min(W-t.offsetWidth-6,p.foot[0]-t.offsetWidth/2))}px,${Math.min(H-t.offsetHeight-6,p.foot[1]+6)}px)`};
+$('#lire').onclick=e=>{if(!started||busy)return;const mine=trk==='lire';pinned=false;S.sel=0;tipFor(null);aboutTrinket(null);if(!mine)aboutTrinket('lire',1);if(e.detail)$('#lire').blur()};
+const useTrinket=k=>{if(!shop.ready(k))return;pinned=false;aboutTrinket(null);shop.trigger(k);
+  if(k==='mirror'){turning=true;tell('Pick a number to turn');return}
+  if(k==='dice'){emit('trinket.use',{key:k});act.redraw(S);save();sync();return}
+  shop.see();const pot=S.pot;act.stop(S);shop.keep();emit('trinket.use',{key:k});save();if(S.ph!=='play'){const last=S.open.length?S.open[0][3]:S.b;emit('scales.move',{from:last,to:last,goal:target(S,last),off:gap(S,last),pot,last:!S.open.length,round:0});if(!S.open.length)emit('reading.stop',{});wind()}sync()};
+const turnCard=id=>{turning=false;note='';act.flip(S,id);if(S.flipped===id)S.turned=id;emit('trinket.use',{key:'mirror',id});shop.trigger('mirror');save();hot=null;sync()};
+// The Crystal Ball: the next hand, in the small symbols of the cards
+const peek=()=>{const q=$('#peek'),on=started&&S.ph==='play'&&!intro&&!arriving&&!!S.peek?.length;q.hidden=!on;if(on)q.innerHTML=`<small>Next hand</small> ${S.peek.map(id=>{const c=S.all[id];return`<span class="${c.m?'k-s':c.e?'k-n':''}">${sym(c.m?name(c):S.flipped===id?`${say(c.w)}`:name(c))}</span>`}).join(' ')}`};
+const pt=new T.Vector3(),scr=(x,y,z)=>{pt.set(x,y,z).project(cam);return[(pt.x+1)/2*W,(1-pt.y)/2*H]};
+const put=(e,x,y,z,ay=.5,top=0)=>{const[a,b]=scr(x,y,z),q=e.offsetWidth;e.style.transform=`translate(${Math.max(6,Math.min(W-q-6,a-q/2))}px,${Math.max(top,b-e.offsetHeight*ay)}px)`};
+const placeTip=()=>{const q=targets.get(tipId),t=$('#tip'),on=!!q&&!t.hidden;for(const e of $('#labels').children)e.classList.toggle('off',on&&!tall&&+e.dataset.id===tipId);
+  document.querySelectorAll('.badge').forEach((e,i)=>e.classList.toggle('off',on&&q.kind==='slot'&&q.i===i));$('#read').classList.toggle('under',on&&tall&&q.kind==='hand');if(tipId!==null&&!q){detail.hide();tipId=null}if(!on)return;
+  const[x,y,z,s]=q.kind==='slot'?[q.at[0],q.at[1],q.at[2],q.at[3]]:q.at,hand=q.kind==='hand',[l,a]=scr(x-CW*s/2,y+CH*s*.5+(hand&&!tall?.36:0),z),[r,b]=scr(x+CW*s/2,y-CH*s*(q.kind==='slot'?.56:.5),z);
+  detail.place({left:l,top:a,right:r,bottom:b},{side:q.kind==='slot'?'down':'up',mid:tall&&hand,gap:tall&&hand?14:8})};
+// The client's question. Large where the hand will be as they sit down, then small under their mirror on a wide table. A tall table puts it away: a tap on the portrait brings it back.
+// It is only rewritten for a new client, so that it fades in with the face.
+const nameplate=c=>{const q=$('#quote'),k=c?S.nt+c.id+S.ask:'';q.hidden=!c||S.ph!=='play'||tall&&!arriving;q.classList.toggle('big',!!arriving);if(k===q.dataset.k){const b=q.querySelector('button');if(b)b.textContent=arriving==='new'?'Deal the cards':'Back to the cards';return}q.dataset.k=k;const t=c&&ruleOf(S).t;q.innerHTML=c?`<b>${c.who}</b> <q>${askOf(S).ask}</q>${t?`<span class="rule">${t}</span>`:''}<button class="main">Deal the cards</button>`:'';if(c)q.querySelector('button').onclick=()=>leave()};
+const placePlate=l=>{const q=$('#quote'),[x,y,s,z]=l.client;if(q.hidden)return;if(arriving){q.style.transform='none';return}put(q,x,y-s*.93,z,0);
+  // beside the hand, never over its last card
+  if(!tall&&S.hand.length){const n=S.hand.length,[hx,hy,hz,hs]=l.hand(n-1,n),edge=scr(hx+CW*hs/2,hy,hz)[0]+12,[a,b]=scr(x,y-s*.93,z),w=q.offsetWidth;q.style.transform=`translate(${Math.min(W-w-6,Math.max(edge,a-w/2))}px,${Math.max(0,b)}px)`}};
+const place=()=>{const l=L();$('#stage').style.setProperty('--foot',Math.round(scr(l.spot(2)[0],l.spot(2)[1]-CH*l.spot(2)[3]*.5,l.spot(2)[2])[1])+'px');placePlate(l);put($('#read'),...l.read,$('#read .rule')?.74:.5);document.querySelectorAll('.badge').forEach((e,i)=>{if(!e.hidden){const[x,y,s]=l.frame(i);put(e,x,y-CH*s*.61,-2.6,tall?.5:0)}});if(!$('#offer').hidden){const[,ty]=scr(0,l.offTop,6),[,by]=scr(0,l.offBot,6),h=$('#offer .head');h.style.top=Math.max(44,ty-h.offsetHeight)+'px';document.querySelectorAll('#offer .cap').forEach((c,i)=>{const[x]=scr(l.offer(i)[0],0,6),cw=scr(l.capW,0,6)[0]-scr(0,0,6)[0];c.style.width=cw+'px';c.style.left=x-cw/2+'px';c.style.top=by+'px'});const g=$('#offer .gloss'),side=!tall&&H<500;g.style.top=side?H*.2+'px':Math.max(...[...document.querySelectorAll('#offer .cap')].map(c=>c.offsetTop+c.offsetHeight))+(tall?4:10)+'px';const n=$('#offer .none');n.style.left=W/2+'px';n.style.top=Math.min(H-n.offsetHeight-6,Math.max(side?0:g.offsetTop+g.offsetHeight+(tall?0:6),scr(0,l.none,6)[1]))+'px'}{const q=$('#peek');if(!q.hidden){const l=L(),[x,y,z]=l.peek;put(q,x,y,z,tall?0:.5)}}placeLabels();placeTip();placeTrinket();placeMarks()};
+// ---- Dragging: a card from the hand to a frame or to the table, or a hung card to another frame ----
+let grab=null,drag=null,eaten=false;const layable=q=>!!q&&(q.kind==='hand'||q.kind==='slot'&&!!drag?.at?.table);// the cards whose place in the reading the dial previews
+$('#stage').addEventListener('pointerdown',e=>{eaten=false;if(!arriving||!$('#cover').hidden||!$('#tools').hidden||e.target.closest('button'))return;eaten=true;e.stopPropagation();leave()},true);
+$('#stage').addEventListener('click',e=>{if(!eaten)return;eaten=false;e.stopPropagation()},true);
+const onFace=e=>{const q=$('#c').getBoundingClientRect(),[x,y,s,z]=high.client,[a,b]=scr(x-.8*s,y+s,z),[c,d]=scr(x+.8*s,y-s,z),u=e.clientX-q.left,v=e.clientY-q.top;return tall&&S.ph==='play'&&u>a&&u<c&&v>b&&v<d};
+const over=()=>{const l=L();for(let i=0;i<3;i++){const[x,y,s]=l.frame(i),[a,t]=scr(x-CW*s*.72,y+CH*s*.66,-2.7),[b,f]=scr(x+CW*s*.72,y-CH*s*.72,-2.7);if(drag.x>a&&drag.x<b&&drag.y>t&&drag.y<f)return{frame:i}}
+  return onTable(drag.x,drag.y)?{table:1}:null};
+const onTable=(x,y)=>{const l=L(),[a,t]=scr(l.spot(0)[0]-.9,l.spot(0)[1]+1.2,1),[b,f]=scr(l.spot(seats-1)[0]+.9,l.spot(seats-1)[1]-1.05,1);return x>a&&x<b&&y>t&&y<f};
+// The picked card would go into the reading if the player clicked here
+const toTable=e=>{if(!S.sel)return false;const q=$('#c').getBoundingClientRect();return onTable(e.clientX-q.left,e.clientY-q.top)};
+const dragTo=e=>{const q=$('#c').getBoundingClientRect();drag.x=e.clientX-q.left;drag.y=e.clientY-q.top-(e.pointerType==='touch'?44:0);drag.at=over();hot=drag.hand?drag.at?.frame==null?drag.id:null:drag.at?.table?drag.id:null};
+$('#c').addEventListener('pointerdown',e=>{grab=drag=null;if(!e.isPrimary||e.button||!started||busy||S.ph!=='play')return;const id=pick(e)?.id,q=targets.get(id);if(q?.kind==='hand'||q?.kind==='slot')grab={id,x:e.clientX,y:e.clientY,hand:q.kind==='hand'}});
+$('#c').addEventListener('pointermove',e=>{if(!e.isPrimary)return;if(drag){e.stopImmediatePropagation();return dragTo(e)}if(!grab)return;const touched=e.pointerType==='touch',dx=e.clientX-grab.x,dy=e.clientY-grab.y;
+  // Sliding a finger along the hand reads the cards, so there only a pull upwards takes one.
+  if(touched&&grab.hand){const id=pick(e)?.id;if(id!==grab.id&&targets.get(id)?.kind==='hand'){grab.id=id;grab.x=e.clientX;grab.y=e.clientY;return}if(-dy<26||-dy<Math.abs(dx)*.8)return}else if(Math.hypot(dx,dy)<10)return;
+  e.stopImmediatePropagation();const{id,hand}=grab;grab=null;if(busy||!targets.has(id))return;if(press){clearTimeout(press.t);press=null}S.sel=0;pinned=false;tipFor(null);drag={id,hand};try{$('#c').setPointerCapture(e.pointerId)}catch{}
+  emit('ui.select',{id,c:S.all[id]});$('#c').style.cursor='grabbing';dragTo(e);sync()});
+for(const k of['pointerup','pointercancel'])addEventListener(k,e=>{if(!e.isPrimary)return;grab=null;if(!drag)return;const{id,at}=drag;drag=null;hot=null;looked=true;$('#c').style.cursor='default';if(k==='pointercancel'||busy||!targets.has(id))return sync();
+  if(at?.frame!=null){S.sel=id;hang(at.frame)}else if(at)play(id,1);else sync()});
+// ---- Pointer ----
+// Touch has no hover: a finger that stays on a card for LOOK ms shows its note, sliding shows the next card's, and letting go then plays nothing. A shorter tap plays.
+const LOOK=250;let press=null,looked=false;
+const lookAt=id=>{const q=targets.get(id);if(q&&!read){read=true;try{localStorage.setItem(KEY+'-read',1)}catch{}if(S.ph==='play'){$('#read em')?.remove()}}if(id===hot&&tipId===id)return;hot=id??null;pinned=false;tipFor(id??null);if(q&&can(q.kind))emit('ui.hover',{id,kind:q.kind,c:q.c})};
+const letGo=()=>{if(!press)return;clearTimeout(press.t);press=null;hot=null;if(looked){if(S.sel)pinTip(S.sel);else{pinned=false;tipFor(null)}}};
+$('#c').addEventListener('pointerdown',e=>{looked=false;if(e.pointerType!=='touch'||!e.isPrimary||!started||busy)return;const id=pick(e)?.id;press={x:e.clientX,y:e.clientY,id,t:setTimeout(()=>{if(!press||busy)return;looked=true;lookAt(press.id)},LOOK)};if(can(targets.get(id)?.kind))hot=id});
+$('#c').addEventListener('pointermove',e=>{if(!press||!e.isPrimary)return;if(!looked&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<12)return;const id=pick(e)?.id;press.id=id;if(!looked){clearTimeout(press.t);looked=true}lookAt(id)});
+for(const k of['pointerup','pointercancel'])addEventListener(k,e=>{if(e.isPrimary)letGo()});
+for(const k of['#c','#offer'])$(k).addEventListener('contextmenu',e=>e.preventDefault());
+const spot2=e=>{const q=$('#c').getBoundingClientRect();return[e.clientX-q.left,e.clientY-q.top]};const ray=new T.Raycaster();const pick=e=>{const q=$('#c').getBoundingClientRect();ray.setFromCamera(new T.Vector2((e.clientX-q.left)/q.width*2-1,1-(e.clientY-q.top)/q.height*2),cam);const h=ray.intersectObjects([...held.values()],true)[0];if(!h){hx=hy=0;const f=S.sel&&ray.intersectObjects(frames,true)[0];return f?{frame:frames.findIndex(g=>g===f.object.parent)}:null}const o=h.object.parent,p=o.worldToLocal(h.point.clone());hx=p.x/CW*2;hy=p.y/CH*2;return{id:o.userData.id}};
+const can=k=>k==='hand'||k==='offer';
+$('#c').addEventListener('pointermove',e=>{mx=e.clientX/W*2-1;my=e.clientY/H*2-1;if(e.pointerType==='touch'||!started)return;const p=pick(e),id=p?.id??null,tk=!drag&&!busy&&!S.sel&&id===null?shop.under(...spot2(e)):null;if(tk!==trk&&!pinned){if(tk){if(hot!==null)hot=null;aboutTrinket(tk);emit('ui.hover',{id:tk,kind:'trinket'})}else if(trk)aboutTrinket(null)}if(tk){$('#c').style.cursor='pointer';return}if(id!==hot){hot=id;if(!pinned)tipFor(id);if(id&&can(targets.get(id)?.kind))emit('ui.hover',{id,kind:targets.get(id).kind,c:targets.get(id).c})}$('#c').style.cursor=id&&can(targets.get(id)?.kind)||S.sel&&(p?.frame!=null||targets.get(id)?.kind==='slot'||(!p||targets.get(id)?.kind==='spot')&&toTable(e))?'pointer':'default'});
+$('#c').addEventListener('pointerleave',e=>{if(e.pointerType==='touch')return;hot=null;mx=my=0;if(!pinned)tipFor(null)});
+$('#c').addEventListener('click',e=>{if(looked){looked=false;return}if(!started||busy)return;const p=pick(e),q=p&&targets.get(p.id);hot=null;
+  if(!p&&!S.sel){const k=shop.under(...spot2(e));if(k){const mine=trk===k&&pinned;pinned=false;aboutTrinket(null);if(!mine)aboutTrinket(k,1);return}}
+  if(turning){if(q?.kind==='hand'&&canFlip(S,p.id))return turnCard(p.id);turning=false;note='';sync();if(q?.kind==='hand')return}
+  if(trk){pinned=false;aboutTrinket(null)}if((!p||q?.kind==='spot')&&toTable(e))return play(S.sel,1);if(!p){const asked=!S.sel&&onFace(e);if(S.sel){S.sel=0;sync()}pinned=false;tipFor(null);if(asked)arrive('again');return}
+  if(q?.kind==='offer')S.ph==='shop'?shop.buy('cards',q.i):choose(q.i);else if(S.sel&&(q?.kind==='slot'||p.frame!=null))hang(q?q.i:p.frame);
+  else if(q?.kind==='hand'||q?.kind==='slot'&&S.ph==='play'){const mine=S.sel===p.id;pinned=false;if(q.kind==='hand'&&(!q.c.m||mine&&S.slots.includes(0))){S.sel=0;play(p.id)}else if(mine){S.sel=0;tipFor(null)}else{S.sel=p.id;emit('ui.select',{id:p.id,c:q.c});pinTip(p.id)}}
+  else if(q){S.sel=0;pinned=false;tipFor(p.id)}});
+// Puts the picked card in frame k. One that already hangs trades places instead.
+const hang=k=>{const id=S.sel,from=S.slots.indexOf(id),over=S.slots[k],raced=S.raced,was=S.b;let fromHand=0;S.sel=0;pinned=false;tipFor(null);if(from===k)return sync();if(from>=0)act.move(S,from,k);else if(canHang(S,id,k)){act.hang(S,id,k);fromHand=1;hungOnce=true;try{localStorage.setItem(KEY+'-hung',1)}catch{}}else{sync();return tell(refusal(id))}
+  emit('major.hang',{id,c:S.all[id],slot:k,swap:over||from>=0?1:0});
+  if(fromHand)awake(k,id,raced,was);save();if(S.ph!=='play')wind();sync()};
+const refusal=id=>S.hungNow&&!S.all[id].m?'You can hang one number or face card per client':S.hand.filter(i=>!S.all[i].m).length<2?'You need one card left to lay':'Win more cards before you hang this';
+let capAt=0;$('#offer').addEventListener('pointerdown',e=>{capAt=e.pointerType==='touch'?e.timeStamp:0});$('#offer').addEventListener('click',e=>{const held=capAt&&e.timeStamp-capAt>LOOK+150;capAt=0;if(held)return;const b=e.target.closest('[data-o]');if(b)choose(b.dataset.o)});
+$('#offer').addEventListener('pointerover',e=>{const b=e.target.closest('.cap');hot=b?'o'+b.dataset.o:null});
+$('#keys').addEventListener('click',e=>{const b=e.target.closest('button');if(b){const id=+b.dataset.id;turning&&canFlip(S,id)?turnCard(id):S.all[id].m?pickUp(id):play(id)}});$('#keys').addEventListener('focusin',e=>{hot=+e.target.dataset.id;tipFor(hot)});$('#keys').addEventListener('focusout',()=>{hot=null;tipFor(null)});
+// The sound button steps through everything, no music, silence. The choice is kept.
+let level=0;const soundTo=n=>{level=n;const was=mute;mute=n===2;if(was!==mute)emit('mute',{on:mute});window.tarottleSound?.setVolume({music:n?0:.55});$('#snd').innerHTML=`<span>${['Sound on','No music','Sound off'][n]}</span>`;try{localStorage.setItem(KEY+'-sound',n)}catch{}};
+try{level=+localStorage.getItem(KEY+'-sound')||0;mute=level===2}catch{}$('#snd').onclick=()=>soundTo((level+1)%3);
+$('#paint').innerHTML=Object.entries(PAINTINGS).map(([k,[by,what,when]])=>`<li><b>${ALL[k].who}</b> ${by}, <i>${what}</i>, ${when}</li>`).join('');
+const rules=on=>{$('#rules').hidden=!on;$('#cover').classList.toggle('open',on);$('#how').setAttribute('aria-expanded',on);$('#how').textContent=on?'Hide the rules':'How to play'};$('#how').onclick=()=>rules($('#rules').hidden);
+const menu=on=>{$('#tools').hidden=!on;$('#'+(on?'shut':'menu')).focus({preventScroll:true})};$('#menu').onclick=()=>menu(true);$('#shut').onclick=()=>menu(false);$('#tools').onclick=e=>{if(e.target.id==='tools')menu(false)};
+$('#help').onclick=()=>{$('#tools').hidden=true;$('#cover').hidden=false;rules(true);$('#how').hidden=true;$('#begin').textContent='Back to the table';$('#again').hidden=false;$('#begin').focus({preventScroll:true});$('#cover').scrollTop=0};
+const begin=()=>{const first=!started;started=true;$('#cover').hidden=true;rules(false);if(first){emit('game.start',{ph:S.ph});if(S.ph==='play'&&!S.sp.length&&!intro)arrive()}if(first&&['after','lost','won'].includes(S.ph)&&S.res){busy=1;setTimeout(score,300)}sync()};$('#begin').onclick=begin;
+$('#again').onclick=()=>{S=fresh(S.lv);shop.reset();turning=false;intro=null;waits.length=0;arriving='';clearTimeout(arriveT);$('#panel').hidden=true;busy=0;save();sync();begin();hud()};
+// Keyboard: a number or an arrow lifts a card and shows its note, the same number or Enter plays it. H picks a card up to hang it. With a card picked up, 1 to 3 choose the frame.
+const lift=id=>{if(id==null)return;hot=id;emit('ui.hover',{id,kind:targets.get(id)?.kind,c:targets.get(id)?.c});if(S.ph==='play')tipFor(id)};
+const pickUp=id=>{S.sel=id;hot=null;emit('ui.select',{id,c:S.all[id]});pinTip(id)};
+const full=()=>{const d=document;(d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen?.())?.catch?.(()=>{})};
+$('#full').hidden=!document.fullscreenEnabled;$('#full').onclick=full;document.addEventListener('fullscreenchange',()=>{$('#full').textContent=document.fullscreenElement?'Leave full screen':'Full screen'});
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(!S||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;if(k==='f'&&!$('#full').hidden)return full();if(k==='m')return $('#snd').click();if(!started||!$('#cover').hidden)return;if(!$('#tools').hidden){if(k==='escape')menu(false);return}if(arriving&&(k.length===1||k==='enter'||k==='escape'||k.startsWith('arrow'))&&!e.target.closest?.('button')){e.preventDefault();leave();return}
+  if(!$('#panel').hidden){if((k===' '||k==='enter')&&!$('#next'))$('#panel').click();return}if(busy)return;
+  if(k==='t'&&S.ph==='play'&&S.tr?.length){const l=S.tr,i=l.indexOf(trk);aboutTrinket(l[(i+1)%l.length],1);return}if(k==='enter'&&trk&&pinned&&!e.target.closest?.('button')){useTrinket(trk);return}
+  if(k==='escape'){turning=false;note='';aboutTrinket(null);S.sel=0;pinned=false;hot=null;tipFor(null);sync();return}
+  const ids=S.ph==='gain'?S.offer.map((c,i)=>'o'+i):S.ph==='play'?S.hand:[],n=+k,go=()=>{const id=hot;if(S.ph==='gain'){hot=null;choose(+id.slice(1))}else if(turning&&canFlip(S,id))turnCard(id);else if(S.all[id].m)pickUp(id);else{hot=null;pinned=false;play(id)}};
+  if(k==='l'&&S.ph==='play'){const id=S.sel||hot;if(S.hand.includes(id)||S.slots.includes(id)){hot=null;play(id,1)}return}
+  if(S.sel){if(n>0&&n<4)hang(n-1);else if(k==='enter'&&S.slots.includes(0)&&!S.slots.includes(S.sel))hang(S.slots.indexOf(0));return}
+  if(k==='h'&&S.ph==='play'&&S.hand.includes(hot)){const id=hot;if([0,1,2].some(i=>canHang(S,id,i)))pickUp(id);else tell(refusal(id));return}
+  if(n>0&&ids[n-1]!=null)ids[n-1]===hot?go():lift(ids[n-1]);
+  else if(k==='arrowleft'||k==='arrowright'){const d=k==='arrowleft'?-1:1,i=ids.indexOf(hot);lift(ids[i<0?(d>0?0:ids.length-1):(i+d+ids.length)%ids.length])}
+  else if(k==='enter'&&ids.includes(hot)&&!e.target.closest?.('button'))go()});
+// ---- Every frame ----
+const ease=(o,p,s,rx,ry,rz,k)=>{o.position.lerp(p,k);o.scale.setScalar(o.scale.x+(s-o.scale.x)*k);o.rotation.x+=(rx-o.rotation.x)*k;o.rotation.y+=(ry-o.rotation.y)*k*(Math.abs(o.rotation.y)>1.3?.6:1);o.rotation.z+=(rz-o.rotation.z)*k},goal=V(0,0,0);
+let gemAt=0;const step=dt=>{for(let i=waits.length;i--;)if((waits[i][0]-=dt)<=0)waits.splice(i,1)[0][1]();const l=L(),k=snap?1:1-Math.exp(-dt*9.5);
+  w.wall.position.y=0;w.dado.position.y=l.dado;w.table.position.y=l.table;w.rail.position.set(0,l.table,l.rail[1]);w.railA.scale.x=w.railB.scale.x=l.rail[0];
+  const hq=hot&&targets.get(hot),hm=S.ph==='play'&&hq?.kind==='hand'&&hq.c.m;// a Major under the pointer lights the empty frames it could hang in
+  frames.forEach((f,i)=>{const[x,y,s]=l.frame(i);f.position.set(x,y,-3.1);f.scale.setScalar(s);f.userData.rim.emissive.set('#ff9a30');f.userData.rim.emissiveIntensity=drag?(drag.hand?canHang(S,drag.id,i):S.slots[i]!==drag.id)?drag.at?.frame===i?1:.4+.2*Math.sin(now*5):0:S.sel?.35+.2*Math.sin(now*5):hm&&!S.slots[i]?.22:0;w.shadow(i,held.get(S.slots[i])?.position.z)});
+  {const[x,y,s,z]=l.client;cframe.visible=true;cframe.position.set(x,y,z);cframe.scale.setScalar(s);mirror.step(dt,snap||still,cam.position.x)}
+  // the next place in the reading brightens for a Major that is picked up or dragged, since it may go there too
+  w.next=S.ph==='play'&&started?S.sp.length:-1;{const id=drag?drag.id:S.sel;w.call=id&&(S.all[id]?.m||S.slots.includes(id))&&canLay(S,id)?drag?.at?.table?2:.9:0}
+  sixth=snap||still?+(seats>5):sixth+((seats>5)-sixth)*k;w.rack(sixth,l.spot);
+  {const[x,y,z,s]=l.deck;deckG.position.set(x,y,z);deckG.scale.setScalar(s);deckG.rotation.set(-.12,.16,0)}
+  w.candles.forEach((c,i)=>{const[x,z,s]=l.candles[i];c.position.set(x,l.table,z);c.scale.setScalar(s);const g=c.userData,f=still?1:1+.07*Math.sin(now*11+g.p)+.05*Math.sin(now*23.7+g.p*2)+.04*Math.sin(now*5.1+g.p);g.f.scale.set(.26*(2-f),.52*f,1);g.o.material.opacity=.42*f;if(g.l){g.l.intensity=g.l.userData.b??=g.l.intensity;g.l.intensity=g.l.userData.b*f}});
+  w.orb.position.set(l.orb[0],l.table,l.orb[1]);w.orb.scale.setScalar(l.orb[2]);w.books.position.set(l.books[0],l.table,l.books[1]);w.books.scale.setScalar(l.books[2]);
+  for(const[id,q]of targets){const o=held.get(id),u=o.userData;if(u.wait>0&&!snap){u.wait-=dt;continue}const[x,y,z,s]=q.at,h=id===hot||id===S.sel,up=h&&can(q.kind);u.t=snap?1:Math.min(1,u.t+dt*2.1);u.pop=Math.max(0,(u.pop||0)-dt*2.2);const sw=still?0:Math.sin(now*1.2+q.i*1.7)*.02,f=q.kind==='hand'?(q.i-(q.n-1)/2):0;
+    if(drag?.id===id){ray.setFromCamera(new T.Vector2(drag.x/W*2-1,1-drag.y/H*2),cam);const d=ray.ray.direction,n=(4.9-ray.ray.origin.z)/d.z;goal.copy(ray.ray.origin).addScaledVector(d,n);const f=drag.at?.frame!=null;ease(o,goal,(drag.hand?s:l.hand(0,4)[3])*(f?.8:.94),T.MathUtils.clamp((o.position.y-goal.y)*.2,-.4,.4),T.MathUtils.clamp((goal.x-o.position.x)*.3,-.6,.6),0,snap?1:1-Math.exp(-dt*24));u.t=1;continue}
+    goal.set(x,y+(up?.3:0)-(q.kind==='hand'?f*f*.045:0),z+(up?.7:0)+(h&&q.kind==='slot'?.35:0)+Math.sin(u.t*Math.PI)*1.2+f*.03+u.pop*.8);
+    const vx=T.MathUtils.clamp((goal.x-o.position.x)*.14,-.6,.6),vy=T.MathUtils.clamp((goal.y-o.position.y)*.12,-.5,.5);u.turn=S.turned===id?Math.PI:0;ease(o,goal,s*(h&&q.kind!=='spot'?1.07:1)*(1+u.pop*.12),up?-hy*.16:(q.lean?-.13:0)-vy+(can(q.kind)?sw:0),up?hx*.24:vx+(can(q.kind)?sw:0),u.turn+(up?0:-f*.035),k);if(q.kind==='hand'&&o.position.z<goal.z)o.position.z+=(goal.z-o.position.z)*Math.min(1,k*2);if(q.kind==='spot'&&!u.landed&&(snap||u.t>.45&&Math.abs(o.position.y-y)<.12)){u.landed=1;if(!snap)J('card.land',{id,c:q.c,i:q.i,last:S.ph!=='play'&&q.i===S.sp.length-1,obj:o})}}
+  for(let i=gone.length;i--;){const o=gone[i];o.userData.bye+=dt*2.4;o.position.y-=dt*(2+o.userData.bye*13);o.position.z+=dt*3;o.rotation.x+=dt*1.6;if(o.userData.bye>1||snap){S3.remove(o);o.children[1].material.dispose();gone.splice(i,1)}}
+  {const m=veil.material,a=!started?0:S.ph==='gain'?.66:S.ph==='shop'?.84:0;m.opacity=snap?a:m.opacity+(a-m.opacity)*Math.min(1,dt*6);veil.visible=m.opacity>.01}
+  // the balance
+  const live=!away(),tv=live?(intro||S).b:0;if(snap||still){show=tv;vel=0}else{vel+=(tv-show)*dt*48;vel*=Math.exp(-dt*4);show+=vel*dt;if(swinging&&Math.abs(tv-show)<.2&&Math.abs(vel)<.5){swinging=0;J('scales.settle',{b:S.b,goal:target(S),off:gap(S),last:S.ph!=='play'})}}
+  const v=T.MathUtils.clamp(show,-15.6,15.6),tilt=-v/15*.235,[rx,ry,rs]=l.rig;w.rig.position.set(rx,ry,-.75);w.rig.scale.setScalar(rs);w.beam.rotation.z=tilt;w.needle.rotation.z=-A(v);
+  w.pans.forEach((p,i)=>{const q=i?1:-1;p.position.set(Math.cos(tilt)*w.BL*q,Math.sin(tilt)*w.BL*q,0);p.rotation.z=still?0:T.MathUtils.clamp(-vel*.006,-.1,.1)+Math.sin(now*.9+i*2)*.006;for(const b of p.userData.balls){const d=b.userData;if(snap||still)d.y=0;{const f=d.y>0;d.y=Math.max(0,d.y-dt*(2+(1.1-d.y)*5));if(f&&!d.y&&!snap)J('weight.land',{id:d.id,w:S.all[d.id]?.w,side:i,obj:b})}b.position.y=d.rest+d.y}});
+  // the gem slides along the rim when the target moves. The Lovers open a second one across from it
+  w.gem.visible=live&&!hidden(S);w.gem2.visible=w.gem.visible&&works(S,'lovers');{const to=S.goal||0;gemAt=snap||still?to:gemAt+(to-gemAt)*Math.min(1,dt*7);const r=w.gemR;for(const[g,v]of[[w.gem,gemAt],[w.gem2,-gemAt]]){const a=A(v);g.position.set(Math.sin(a)*r,Math.cos(a)*r,-.17);g.rotation.set(0,0,-a);g.scale.set(1,1.22,1)}}
+  {const q=S.ph==='play'&&hot&&targets.get(hot);w.pay(paying,layable(q)&&moves(q.c)?endAt(q.c)??to(S,q.c):S.ph==='play'&&(S.sp.length||S.slots.some(id=>id&&!S.all[id].m))?endAt()??Math.round(show):S.sp.length?Math.round(show):99,snap?1:dt,still?0:now)}
+  const hc=S.ph==='play'&&hot&&targets.get(hot);w.ghost.visible=layable(hc)&&moves(hc.c);if(w.ghost.visible)w.ghost.rotation.z=-A(to(S,hc.c));
+  // the pale needle: where the hung cards will take the scales at the end
+  {const hand=layable(hc)&&!hc.c.m&&!secret(hc.c)?hc.c:null,on=S.ph==='play'&&started&&!arriving,v=on?endAt(hand):null;omen.visible=v!==null&&v!==(hand?to(S,hand):S.b);if(omen.visible){const a=-A(v);omen.rotation.z=snap||still?a:omen.rotation.z+(a-omen.rotation.z)*Math.min(1,dt*14)}}
+  w.column.position.set(rx,l.table+.1,-.75);w.column.scale.set(1.15,ry-l.table-.1,1.15);w.base.position.set(rx,l.table,-.75);w.base.scale.setScalar(1.15);
+  if(life>0){life-=dt;for(let i=0;i<NP;i++){pv[i].y-=dt*4;pp[i*3]+=pv[i].x*dt;pp[i*3+1]+=pv[i].y*dt;pp[i*3+2]+=pv[i].z*dt}pg.attributes.position.needsUpdate=true}spark.visible=life>0;spark.material.opacity=Math.min(1,life);shop.step(dt,now,snap);for(const q of parts)q.update?.(dt,now);snap=0};
+const EL=.095;const camera=()=>{const l=L(),[bw,bh]=l.box,t=Math.tan(cam.fov*Math.PI/360),d=Math.max(bh/2/t,bw/2/t/cam.aspect),k=still?0:.55;cam.position.x+=(mx*k-cam.position.x)*.06;cam.position.y=l.cy+Math.sin(EL)*d;cam.position.z=Math.cos(EL)*d;cam.lookAt(0,l.cy,0);for(const q of parts)q.camera?.(cam)};
+// On a short upright phone the whole picture slides down into the free strip under the hand, so the question's plate clears the frames.
+const lower=()=>{down=0;cam.clearViewOffset();if(!tall)return;const[fx,fy,fs]=high.frame(1),[hx,hy,hz,hs]=high.hand(0,5),top=scr(fx,fy+CH*fs*.5,-3)[1],foot=scr(hx,hy-CH*hs/2-.3,hz)[1]+12,want=(W>700?66:46)-top,n=Math.round(Math.max(0,Math.min(want,H-foot)));down=n;if(n)cam.setViewOffset(W,H,0,-n,W,H)};
+const size=()=>{const s=$('#stage');W=s.clientWidth;H=s.clientHeight;R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix();tall=W/H<1.05;s.classList.toggle('tall',tall);snap=1;if(S){cam.position.x=0;camera();cam.updateMatrixWorld();lower();sync();place()}};
+// Words are placed by their measured width, so place them again when a web font arrives.
+document.fonts?.addEventListener('loadingdone',()=>{if(S)busy?place():sync()});
+const before=dt=>{for(const q of parts)dt=q.before?.(dt)??dt;return dt};const frame=dt=>{dt=before(dt);now+=dt;camera();step(dt);cam.updateMatrixWorld();R.render(S3,cam)};
+try{const o=JSON.parse((localStorage.getItem(KEY)||'null').replaceAll('"plumb"','"cat"').replaceAll('Plumb Bob','Black Cat').replaceAll(/Closeness|Truth/g,'Balance').replaceAll(/closeness|truth/g,'balance'));/* the names older saves used */if(o?.v===8)S={...o,lire:o.lire||0,tr:o.tr||[]}/* saves from before the shop have neither */}catch{}const kept=!!S&&S.cl>=0;S??=fresh();S.sel=0;
+await Promise.race([Promise.all([document.fonts.load('400 80px Fell'),document.fonts.load('italic 400 20px Fell'),document.fonts.load('400 80px Num','1')]).catch(()=>{}),new Promise(q=>setTimeout(q,2500))]);
+// Parts add themselves here: each module's default export gets the context and may return {update(dt,now), camera(cam)}.
+const ctx={T,on,emit,scene:S3,cam,room:w,held,still,own,layout:L,toScreen:(...a)=>scr(...a),mark,lire,stage:$('#stage'),state:()=>S,run:c=>run(S,c),target:v=>target(S,v),off:v=>gap(S,v),spots:()=>spots(S),about:doing,title:name,sym,targets:()=>targets,frames,muted:()=>mute,scales:()=>({show,vel}),deck:deckG,client:()=>cframe,shown:()=>intro||S,trinket:k=>shop.trigger(k)};
+for(const u of (await import('./parts.js')).default)try{const m=await import(u);const q=await m.default(ctx);if(q)parts.push(q)}catch(e){console.warn('Part skipped:',u,e.message)}
+soundTo(level);
+try{S3.environment=await environment(R)}catch(e){console.warn('No reflections:',e.message)}
+size();new ResizeObserver(size).observe($('#stage'));
+await Promise.race([new Promise(q=>{T.DefaultLoadingManager.onLoad=q}),new Promise(q=>setTimeout(q,12000))]);
+R.compile(S3,cam);$('#begin').disabled=false;$('#begin').textContent=kept?'Continue':'Begin';$('#again').hidden=!kept;$('#begin').focus({preventScroll:true});
+window.game={on,emit,room:w,sim:dt=>{dt=before(dt);now+=dt;camera();step(dt)},cards:()=>[...held.values()],get S(){return S},set S(v){S=v;intro=null;waits.length=0;arriving='';clearTimeout(arriveT);snap=1;sync()},arrive,leave,get arriving(){return arriving},get intro(){return intro},frame,begin,play,choose,shop,useTrinket,turnCard,L,scr,targets:()=>targets};window.ready=1;
+if(!window.TEST){let last=0;R.setAnimationLoop(t=>{frame(Math.min(.05,(t-last)/1000));last=t});for(const k of['fool','magician','priestess','empress','emperor','hierophant','lovers','chariot','strength','hermit','wheel','justice','hanged','death','temperance','devil','tower','star','moon','sun','judgement','world','w6','w7','w8','c6','c8','s6','s7','s8','p6','p7','p8',...COURTS,...Object.keys(ALL).map(k=>'@'+k)])await new Promise(q=>{k[0]==='@'?faceOf(k.slice(1)):texOf(k);setTimeout(q,60)})}
