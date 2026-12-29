@@ -1,0 +1,23 @@
+// Your whole deck or the discard, spread over the table: the cards fly out of the pile and lie in rows, and slide back when it closes. Looking changes nothing in the game.
+//   piles(S) -> {draw, disc}: ids still to draw, and ids laid aside until the deck runs out and is shuffled again
+//   makePack({state,name,emit,ended,spread,spots}) -> {open(which), close(), on(), measure()}   which: 'all' or 'disc'
+//   spread(ids|null, out, which) lays real cards on the table (main.js), spots() gives where each stands on the screen. The buttons here are clear and lie over them.
+import {cards} from './rules.js';import * as detail from './detail.js';
+const $=q=>document.querySelector(q);
+export const between=S=>S.ph==='gain'||S.ph==='shop';
+export const piles=S=>{const out=new Set([...S.hand,...S.slots,...(between(S)?[]:cards(S))]),l=S.deck.filter(i=>!out.has(i)),d=new Set([...S.draw,...(S.peek||[])]);
+  return S.cl<0||!d.size&&!S.hand.length?{draw:l,disc:[]}:{draw:l.filter(i=>d.has(i)),disc:l.filter(i=>!d.has(i))}};
+// Numbers by suit from low to high, then the face cards, then the Majors
+const rank=c=>c.m?900:(c.w?0:500)+c.s*20+Math.abs(c.w||0);
+export const makePack=({state,name,emit,ended,spread,spots})=>{const box=$('#pack');let which='all',chosen=0,list=[];
+  const where=(S,id,p)=>S.slots.includes(id)?'Hung':S.hand.includes(id)?'In hand':p.disc.includes(id)?'Discard':p.draw.includes(id)?'':'Laid';
+  const say=()=>{const S=state(),c=chosen&&S.all[chosen],sum=g=>list.reduce((a,i)=>a+Math.max(0,g*(S.all[i].w||0)),0);$('#pack .about').innerHTML=c&&(c.m||c.e)?detail.html(detail.ofCard(c,S),{word:false}):!list.length?'<span class="hint">Nothing yet. Cards you don’t lay from a hand come here.</span>':`<span class="hint">Light ${sum(1)}, dark ${sum(-1)}</span>`};
+  const pick=id=>{if(id===chosen)return;chosen=id;for(const b of box.querySelectorAll('[data-id]'))b.classList.toggle('on',+b.dataset.id===id);say();if(id)emit('ui.hover',{id,kind:'pack',c:state().all[id]})};
+  const measure=()=>{if(box.hidden)return;const at=spots();for(const b of box.querySelectorAll('[data-id]')){const q=at.get(+b.dataset.id);if(q)Object.assign(b.style,{left:q[0]+'px',top:q[1]+'px',width:q[2]+'px',height:q[3]+'px'})}};
+  const close=()=>{if(box.hidden)return;box.hidden=true;box.innerHTML='';chosen=0;document.querySelector('#stage').classList.remove('spread');spread(null);emit('deck.shut',{which})};
+  // Any click closes it but one on a card, which a finger needs to read the card
+  box.onclick=e=>{const b=e.target.closest('[data-id]');b?pick(+b.dataset.id):close()};
+  box.onpointermove=e=>{if(e.pointerType!=='touch')pick(+(e.target.closest('[data-id]')?.dataset.id||0))};box.addEventListener('focusin',e=>{const b=e.target.closest('[data-id]');if(b)pick(+b.dataset.id)});
+  return{open(k='all'){const S=state(),p=piles(S);which=k==='disc'?'disc':'all';chosen=0;list=[...(which==='disc'?p.disc:S.deck)].sort((a,b)=>rank(S.all[a])-rank(S.all[b]));const w=id=>which==='all'?where(S,id,p):'';
+      box.hidden=false;document.querySelector('#stage').classList.add('spread');box.innerHTML=`<h2>${which==='disc'?'Discard':'Your deck'} <b>${list.length}</b></h2>${list.map(id=>`<button data-id="${id}" aria-label="${name(S.all[id])}${w(id)?', '+w(id):''}">${w(id)?`<small>${w(id)}</small>`:''}</button>`).join('')}<div class="foot"><div class="about" aria-live="polite"></div><button class="main" data-do="shut">${ended()?'Back':'Back to the table'}</button></div>`;
+      spread(list,new Set(list.filter(w)),which);measure();say();$('#pack .main').focus({preventScroll:true});emit('deck.open',{which,n:list.length})},close,measure,hot:()=>chosen,on:()=>!box.hidden}};

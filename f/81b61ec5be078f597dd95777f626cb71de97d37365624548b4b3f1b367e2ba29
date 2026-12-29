@@ -1,0 +1,21 @@
+// The shop stands just left of the reading table, in the same room. Going there turns the camera past a red drape that hangs between the two, and leaving turns it back.
+// The view being left is kept as a still. It and the live picture are two walls that swing past the camera, so nothing in the room has to know about the turn, and it works the same in Three.js and in the engine.
+const LONG=950,HALF=22,DRAPE=13;// milliseconds; half the view in degrees, wider than the game's own lens so that it feels like turning round; how much of the turn the drape fills, in degrees
+const rad=Math.PI/180,ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+export const makeTurn=({stage,canvas,draw,still})=>{
+  const old=document.createElement('canvas'),cloth=new Image(),lid=document.createElement('div');cloth.src='room/drape.webp';cloth.alt='';old.className='swing';cloth.className='swing';lid.id='lid';
+  old.hidden=cloth.hidden=lid.hidden=true;for(const o of[old,cloth])o.setAttribute('aria-hidden','true');canvas.after(old,cloth);stage.append(lid);
+  let t=1,dir=0,last=0,raf=0;const span=2*HALF+DRAPE*.72;
+  // a flat picture of the whole view, turned a degrees about the camera
+  const wall=(o,f,z,a,more='')=>{o.style.visibility=Math.abs(a)<86?'':'hidden';o.style.transform=`scale(${z}) perspective(${f}px) translateZ(${f}px) rotateY(${a}deg) translateZ(${-f}px) ${more}`};
+  const place=()=>{const W=stage.clientWidth,H=stage.clientHeight,f=W/2/Math.tan(HALF*rad),go=ease(t)*span,out=-go*dir,into=(span-go)*dir,mid=(out+into)/2;
+    // towards the corner of the room a wall is further off and looks lower: a slight zoom keeps its top and foot out of sight
+    const z=Math.max(1,Math.cos(Math.min(Math.abs(mid),HALF)*rad)/Math.cos(span/2*rad));
+    wall(old,f,z,out);wall(canvas,f,z,into);const w=2*f*Math.tan(DRAPE/2*rad);cloth.style.width=w+'px';cloth.style.left=(W-w)/2+'px';wall(cloth,f,z,mid,'translateZ(1px)')};
+  const end=()=>{if(!dir)return;cancelAnimationFrame(raf);dir=0;t=1;old.hidden=cloth.hidden=lid.hidden=true;canvas.style.transform=canvas.style.visibility='';stage.classList.remove('turning')};
+  const step=ms=>{if(!dir)return;t=Math.min(1,t+ms/LONG);if(t>=1)end();else place()};
+  const tick=now=>{if(!dir)return;step(Math.min(60,now-last));last=now;if(dir)raf=requestAnimationFrame(tick)};
+  // a press or a key ends it, and does nothing else
+  lid.addEventListener('click',e=>{e.stopPropagation();end()});addEventListener('keydown',e=>{if(dir&&!['Shift','Control','Alt','Meta'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();end()}},true);addEventListener('resize',end);
+  // go(1) to the shop on the left, go(-1) back to the table. Call it just before the room changes: it keeps what is on the screen now
+  return{go(d){end();if(still)return;draw();old.width=canvas.width;old.height=canvas.height;old.getContext('2d').drawImage(canvas,0,0);dir=d;t=0;old.hidden=cloth.hidden=lid.hidden=false;stage.classList.add('turning');place();last=performance.now();if(!window.TEST)raf=requestAnimationFrame(tick)},step,end,get on(){return!!dir}}};

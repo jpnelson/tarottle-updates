@@ -1,0 +1,87 @@
+// The shop between nights, a room of its own, and the shelf on the wall of the reading room where your trinkets stand.
+// The shop's words are few: what a thing costs, and the note (detail.js) of the one you point at or tap. Each has a fixed place, so nothing moves when another changes.
+import * as T from 'three';
+import {act,canBuy,canCut,canFlip,canRedraw,canStop,ending,hidden,off,per,quota,sellFor,spots,tally,HOLD,LOW,TR} from './rules.js';
+import {trinkets} from './trinkets.js';import * as detail from './detail.js';import {near as nearer,turn,lit,NEAR} from './hover.js';
+const $=s=>document.querySelector(s);
+export const lire=n=>`<em class="li">${n} ${n===1?'lira':'lire'}</em>`,NUMBER=['no','one','two','three','four','five'];
+const CARD=2.11;
+export const makeShop=g=>{// g: what main.js lends, see the call there
+  const tr=trinkets(g.w),pool={},of=k=>pool[k]??=(o=>{o.visible=false;g.scene.add(o);return o})(tr.make(k==='counter'?'bell':k)),GAP=1.05;
+  const wall=tr.shelf(HOLD,GAP);g.scene.add(wall);
+  const S=()=>g.state(),stage=$('#stage'),box=$('#shop'),deck=$('#deck');const at=[0,0];let say='',chosen=0,broke=0,over=null,pin=null;
+  // What stands on your shelf. One that shattered stays until the score has been told.
+  const shown=()=>{const s=S(),l=[...(s.tr||[])];if(broke)l.splice(Math.min(broke.i,l.length),0,broke.k);return l};
+  // ---- The page of the shop ----
+  const coin=n=>`<em class="li" aria-label="${n} ${n===1?'lira':'lire'}">${n}</em>`;
+  const draw=()=>{const s=S(),on=g.started()&&s.ph==='shop'&&!!s.shop;box.hidden=!on;stage.classList.toggle('shopping',on);g.w.place=on?'shop':'';if(!on){deck.hidden=true;say='';point(null);return}
+    const p=s.shop,small=stage.classList.contains('tall')||stage.clientHeight<500,b=(key,name,cost,dear,label='')=>`<button class="ware${dear?' dear':''}" data-key="${key}" aria-label="${name}${cost?`, ${cost} lire`:''}"><span class="tag">${label}${cost?coin(cost):''}</span></button>`;
+    box.innerHTML=`<h2 class="sr">The shop</h2><p class="money" aria-label="You have ${s.lire} lire">${coin(s.lire)}</p>`+
+      p.tr.map((k,i)=>k?b('tr:'+i,TR[k].n,TR[k].cost,s.lire<TR[k].cost):'').join('')+p.cards.map((x,i)=>x?b('cards:'+i,g.name(x.c),x.cost,!canBuy(s,'cards',i)):'').join('')+
+      s.tr.map(k=>b('own:'+k,`Your ${TR[k].n}`,0)).join('')+(p.cut?b('cut','Burn a card',p.cut,s.lire<p.cut,small?'Burn':'Burn a card'):'<div class="ware used" data-key="cut"><span class="tag">Burned</span></div>')+b('roll','New stock',p.roll,s.lire<p.roll,small?'Restock':'New stock')+
+      `<p class="say" aria-live="polite">${say||`Night ${s.nt+2} needs a score of ${quota(s,s.nt+1)}.`}</p><button class="leave" data-key="leave"><span class="main">Start night ${s.nt+2}</span></button>`;
+    if(!deck.hidden)drawDeck()};
+  const drawDeck=()=>{const s=S(),ok=id=>canCut(s,id),l=s.deck.filter(id=>!s.all[id].m).sort((a,b)=>ok(b)-ok(a)||(s.all[a].w||99)-(s.all[b].w||99)),low=!l.every(ok);
+    deck.innerHTML=`<div class="head"><h2>Burn a card</h2><p>${low?`You can’t go below ${LOW} number and face cards to draw, so only a hung one can burn now.`:'It leaves your deck for good. Majors don’t burn.'}</p></div><div class="all">${l.map(id=>`<button data-card="${id}" class="${chosen===id?'on':''}" aria-pressed="${chosen===id}"${canCut(s,id)?'':' disabled'}><img src="art/${g.art(s.all[id])}.webp" alt="${g.name(s.all[id])}">${s.slots.includes(id)?'<small>Hung</small>':''}</button>`).join('')}</div><div class="acts"><button class="act" data-do="back">Keep them all</button>${chosen?`<button class="main" data-do="burn">Burn ${g.sym(g.name(s.all[chosen]))} for ${lire(s.shop.cut)}</button>`:''}</div>`};
+  const done=t=>{say=t;point(null);g.save();g.sync()};
+  // ---- What each thing says, and its one button ----
+  const pay=(cost,label,run)=>{const n=cost-S().lire;return[n>0?{label:`You need ${n} more ${n===1?'lira':'lire'}`,off:true}:{label:`${label} ${lire(cost)}`,run,main:1}]};
+  const about=key=>{const s=S(),[k,i]=key.split(':');if(!s.shop)return null;
+    if(k==='tr'){const x=s.shop.tr[i];return x&&{...detail.ofTrinket(x,s),acts:s.tr.length>=HOLD?[{label:'Your shelf is full',off:true}]:pay(TR[x].cost,'Buy for',()=>buy('tr',+i))}}
+    if(k==='cards'){const x=s.shop.cards[i];return x&&{...detail.ofCard(x.c,s),acts:pay(x.cost,'Buy for',()=>buy('cards',+i))}}
+    if(k==='own')return s.tr.includes(i)?{...detail.ofTrinket(i,s),acts:[{label:`Sell for ${lire(sellFor(i))}`,run:()=>{act.sell(s,i);g.emit('shop.sell',{key:i});done(`Sold the ${TR[i].n}.`)}}]}:null;
+    if(k==='cut')return s.shop.cut?{n:'Fire bowl',t:'Burn a card, so it leaves your deck for good.',acts:s.deck.some(id=>canCut(s,id))?pay(s.shop.cut,'Burn a card for',()=>{chosen=0;point(null);deck.hidden=false;drawDeck();deck.querySelector('button')?.focus({preventScroll:true})}):[{label:"Too few numbers and face cards",off:true}]}:null;
+    if(k==='roll')return{n:'Counter bell',t:'Ring for new things to buy.',acts:pay(s.shop.roll,'Ring for',()=>{act.roll(s);of('counter').userData.ring=1;g.emit('shop.roll',{});done('')})};
+    return null};
+  // Points at a thing, or at nothing. full: it stays, with its button
+  const point=(key,full)=>{const was=over;over=key&&key!=='leave'?key:null;pin=full&&over?over:null;for(const e of box.querySelectorAll('.ware'))e.classList.toggle('on',e.dataset.key===over);const n=over&&about(over),r=over&&rects[over];if(!n||!r){if(was||!box.hidden)detail.hide();over=pin=null;return}
+    detail.show(n,{...r,top:r.top-(r.bottom-r.top)*.16},{side:r.top>stage.clientHeight*.5?'up':'down',mid:stage.classList.contains('tall')});$('#tip').classList.add('held')};
+  // A card for sale: ask where it goes, then pay
+  const ask=i=>{const s=S(),x=s.shop?.cards[i];if(!x)return;if(!canBuy(s,'cards',i))return point('cards:'+i,1);point(null);g.places.open({c:x.c,cost:x.cost,run:k=>buy('cards',i,k)})};
+  const buy=(kind,i,at=-1)=>{const s=S(),x=s.shop[kind][i];if(!x||!canBuy(s,kind,i))return;const cost=kind==='tr'?TR[x].cost:x.cost;act.buy(s,kind,i,at);if(kind==='tr')of(x).userData.hop=1;g.emit('shop.buy',{kind,key:kind==='tr'?x:null,c:x.c||null,cost,i,at});done(kind==='tr'?`The ${TR[x].n} is yours.`:at<0?`${g.sym(g.name(x.c))} will be in your next hand.`:`${g.sym(g.name(x.c))} hangs in your frame.`)};
+  box.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return point(null);e.stopPropagation();const k=b.dataset.key;if(k==='leave'){point(null);return g.leave()}if(k.startsWith('cards:'))return ask(+k.slice(6));if(pin===k)return;point(k,1);if(!e.detail)$('#tip').querySelector('button:not(:disabled)')?.focus({preventScroll:true})});
+  // the canvas behind takes the taps that miss
+  $('#c').addEventListener('click',()=>{if(!box.hidden)point(null)});
+  // The note stays a moment after the pointer leaves its thing, and while the pointer is on it, so its button can be reached. Only the button takes the pointer.
+  let gone=0;const stay=()=>clearTimeout(gone),soon=()=>{stay();gone=setTimeout(()=>{if(!pin&&over&&!$('#tip button:hover'))point(null)},700)};
+  $('#tip').addEventListener('pointerout',e=>{if(!box.hidden&&e.pointerType!=='touch')soon()});
+  box.addEventListener('pointermove',e=>{const r=over&&rects[over];if(!r||e.pointerType==='touch')return;const q=stage.getBoundingClientRect(),c=v=>Math.max(-1,Math.min(1,v));at[0]=c((e.clientX-q.left-r.left)/(r.right-r.left)*2-1);at[1]=c(1-(e.clientY-q.top-r.top)/(r.bottom-r.top)*2)});box.addEventListener('pointerover',e=>{if(e.pointerType==='touch'||pin)return;const k=e.target.closest('.ware')?.dataset.key;if(k)stay();if(k&&k!==over){point(k);g.emit('ui.hover',{id:k,kind:'ware'})}else if(!k&&over)soon()});box.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch'&&!pin&&over)soon()});
+  deck.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,s=S();if(d.card){const id=+d.card;chosen=chosen===id||!canCut(s,id)?0:id;const q=deck.querySelector('.all'),y=q.scrollTop;drawDeck();deck.querySelector('.all').scrollTop=y}
+    else if(d.do==='back')deck.hidden=true;else if(d.do==='burn'){const c=s.all[chosen];act.cut(s,chosen);deck.hidden=true;chosen=0;of('brazier').userData.flare=1;g.emit('shop.cut',{c});done(`${g.sym(g.name(c))} is ash.`)}});
+  addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!deck.hidden)deck.hidden=true;else if(pin)point(null);else return;e.stopImmediatePropagation()},true);
+  // ---- Where things stand ----
+  // The room says where (w.spots()); this lays the page over it, as seen from where the camera rests.
+  let sp=null,rects={};
+  const put=(e,x0,y0,x1,y1)=>{if(!e)return;Object.assign(e.style,{left:x0+'px',top:y0+'px',width:x1-x0+'px',height:y1-y0+'px'})};
+  const measure=()=>{if(box.hidden)return;sp=g.w.spots();rects={};const q=k=>box.querySelector(`[data-key="${k}"]`),P=(x,y,z)=>g.flat(x,y,z);
+    const ware=(key,[x,y,z,h],half,at)=>{const e=q(key),[a,t]=P(x-half,y+h,z),[b,f]=P(x+half,y,z);rects[key]={left:a,right:b,top:t,bottom:f};if(!e)return;const w=at?P(x,at[0],at[2]||0)[1]:f;put(e,a,t,b,at?Math.max(P(x,at[1],at[2]||0)[1],w+24):f+6);e.style.paddingTop=Math.max(0,w-t)+'px'};
+    const gap=l=>Math.abs(l[1][0]-l[0][0])/2*.96,W=sp.words,own=W.own;sp.sale.forEach((p,i)=>ware('tr:'+i,p,gap(sp.sale),W.sale||W.ware));sp.cards.forEach((p,i)=>ware('cards:'+i,p,gap(sp.cards),W.cards||W.ware));S().tr.forEach((k,i)=>ware('own:'+k,sp.own[i],gap(sp.own)));
+    const lift=l=>W.tools?[l[1]-.12,l[1]-.8,W.tools[2]]:own;ware('cut',sp.brazier,1.15,lift(sp.brazier));ware('roll',sp.bell,1.15,lift(sp.bell));
+    const area=(e,[x0,x1,y0,y1,z=0])=>{const[a]=P(x0,y0,z),[b]=P(x1,y0,z),t=P(0,Math.max(y0,y1),z)[1],f=P(0,Math.min(y0,y1),z)[1];put(e,Math.max(4,a),t,Math.min(stage.clientWidth-4,b),Math.min(stage.clientHeight-4,f))};area(box.querySelector('.say'),W.message);
+    {const[x,y,z,h]=sp.door,d=W.door,e=q('leave'),t=P(x,y+h,z)[1],[a]=P(d[0],d[2],d[4]),[b]=P(d[1],d[2],d[4]),f=P(0,Math.min(d[2],d[3]),d[4])[1];put(e,Math.max(4,a),t,Math.min(stage.clientWidth-4,b),Math.min(stage.clientHeight-4,f));e.style.paddingTop=Math.max(0,P(0,Math.max(d[2],d[3]),d[4])[1]-t)+'px'}
+    const[m,n]=P(sp.money[0],sp.money[1],sp.money[2]);box.querySelector('.money').style.transform=`translate(${m}px,${n}px) translate(-50%,-50%)`;if(over)point(over,pin)};
+  const cards=()=>{const l=g.w.spots?.().cards||[];return S().shop.cards.map((x,i)=>{const q=l[i];return x&&q&&{c:x.c,at:[q[0],q[1]+q[3]/2,q[2],q[3]/CARD],i,key:'cards:'+i}}).filter(Boolean)};
+  const goal=new T.Vector3();
+  const step=(dt,now,snap)=>{const s=S(),lay=g.layout().shelf,open=!box.hidden&&sp,k=snap?1:1-Math.exp(-dt*9),live=new Set();wall.visible=!open;wall.position.set(lay[0],lay[1],lay[2]);wall.scale.setScalar(lay[3]);
+    const set=(key,x,y,z,sc,ready,name)=>{const o=of(key),u=o.userData;live.add(key);const jump=snap||u.open!==!!open;u.open=!!open;if(!o.visible||jump){o.visible=true;o.position.set(x,y+(jump||g.still?0:.6),z);o.scale.setScalar(sc*(jump?1:.7));u.rest=null}goal.set(x,y,z);o.position.copy(u.rest??=o.position.clone());o.position.lerp(goal,k);u.rest.copy(o.position);
+      // a hop when it does something, a small one now and then while it can still be used, and a lift when pointed at
+      const near=name&&over===name||look===key;const a=nearer(u,near,dt,snap||g.still);u.big=(u.big||sc)+(sc-(u.big||sc))*k;if(jump)u.big=sc;
+      u.hop=Math.max(0,(u.hop||0)-dt*1.9);u.ring=Math.max(0,(u.ring||0)-dt*.8);u.flare=Math.max(0,(u.flare||0)-dt*.7);const idle=ready&&!g.still?Math.max(0,Math.sin(now*1.7)-.86)/.14:0,j=g.still?0:Math.sin(u.hop*Math.PI);o.position.y+=(j*.3+idle*.09+a*.1)*sc;if(a){o.position.lerp(g.cam.position,a*NEAR[key==='brazier'||key==='counter'?'tool':'ware']);goal.copy(o.position);goal.y+=.5*sc;lit(goal,a)}const[tx,ty]=g.still?[0,0]:turn(u,at[0],at[1],now);o.rotation.x=tx;o.rotation.y=ty;o.scale.setScalar(u.big*(1+.1*Math.sin(u.flare*Math.PI)));o.rotation.z=g.still?0:j*.16*Math.sin(now*24)+idle*.05*Math.sin(now*20)+u.ring*.22*Math.sin(now*21);tr.burn(o,now,g.still)};
+    if(open){s.shop?.tr.forEach((q,i)=>{const p=sp.sale[i];if(q&&p)set(q,...p.slice(0,3),p[3]/1.1,0,'tr:'+i)});set('brazier',...sp.brazier.slice(0,3),sp.brazier[3]/1.08,0,'cut');set('counter',...sp.bell.slice(0,3),sp.bell[3]/1.08,0,'roll');g.w.door=door+=((box.querySelector('.leave')?.matches(':hover,:focus-visible')?1:.35)-door)*k}
+    shown().forEach((q,i)=>{const p=open&&sp.own[i];p?set(q,...p.slice(0,3),p[3]/1.1,0,'own:'+q):set(q,...place(i),lay[3]*lay[4],ready(q))});
+    for(const q in pool)if(!live.has(q))pool[q].visible=false};
+  let door=.35,look=null;
+  const place=i=>{const[x,y,z,s]=g.layout().shelf;return[x+(i-(HOLD-1)/2)*GAP*s,y+.01*s,z]};
+  // ---- On the wall ----
+  const ready=k=>{const s=S();return s.ph==='play'&&!g.busy()&&(k==='mirror'?!s.flipped&&s.hand.some(id=>canFlip(s,id)):k==='dice'?canRedraw(s):k==='hourglass'&&canStop(s))};
+  // Which trinket is under a point of the stage
+  const under=(x,y)=>{if(!box.hidden||S().ph==='gain')return null;const l=shown(),[,,,s]=g.layout().shelf;for(let i=0;i<l.length;i++){const[a,b,z]=place(i),[l0,t]=g.scr(a-GAP*s/2,b+1.15*s,z),[r,f]=g.scr(a+GAP*s/2,b-.2*s,z);if(x>l0&&x<r&&y>t-4&&y<f+6){at[0]=(x-l0)/(r-l0)*2-1;at[1]=1-(y-t)/(f-t)*2;return l[i]}}return null};
+  const stopWorth=()=>{const s=S();if(!canStop(s)||hidden(s))return null;const E=ending(s);E.left=spots(s)-s.sp.length;return tally(E,off(E)).p};
+  // What a trinket's note adds: whether it was used, and its button if it has one that works now. main.js gives the button its run
+  const note=(k,full)=>{const v=k==='hourglass'?stopWorth():null,s=S();return{next:k==='mirror'&&s.flipped||k==='dice'&&s.redrawn?'Used for this client.':'',acts:full&&ready(k)?[{label:k==='mirror'?'Turn a number':k==='dice'?'Draw a new hand':v==null?'Stop here':`Stop here and score ${v}`}]:[]}};
+  const spot=k=>{const i=shown().indexOf(k);if(i<0)return null;const[x,y,z]=place(i),s=g.layout().shelf[3];return{x,y:y+.5*s,z,foot:g.scr(x,y-.25*s,z),mid:g.scr(x,y+.5*s,z),s}};
+  // Trinkets that act: called by the score, or by the game
+  const act_=(k)=>{if(pool[k])pool[k].userData.hop=1;return spot(k)};
+  return{at,over:()=>box.hidden?null:over,draw,measure,cards,step,under,note,spot,point,ask,trigger:act_,ready,look:k=>{look=k},buy,wall,
+    keep:()=>{const s=S();broke=s.broke?{k:s.broke,i:before.indexOf(s.broke)}:0},see:()=>{before=[...(S().tr||[])]},shatter:()=>{if(!broke)return null;const p=spot(broke.k),k=broke.k;broke=0;return p&&{...p,k}},reset:()=>{broke=0;say='';over=pin=null}}};
+let before=[];

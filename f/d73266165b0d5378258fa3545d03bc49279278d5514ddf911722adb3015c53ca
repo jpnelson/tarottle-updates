@@ -1,0 +1,19 @@
+// Where a new card goes: into your deck, or straight into a frame. One panel for the shop and for the picks between clients.
+//   makePlaces({state,art,name,sym,emit}) -> {open({c, cost, run(k), back}), close(), on()}
+//   c: the card. cost: lire, if it is bought. run(k): called once the place is chosen, k = 0 to 2 for a frame or -1 for the deck. back(): called when the player goes back without taking it.
+import * as detail from './detail.js';import {canPut,putNo} from './rules.js';
+const $=q=>document.querySelector(q),lire=n=>`<em class="li">${n} ${n===1?'lira':'lire'}</em>`;
+export const makePlaces=({state,art,name,sym,emit})=>{const box=$('#place');let q=null,at=-1;
+  const pic=(c,alt='')=>`<img src="art/${c?art(c):'back'}.webp" alt="${alt}">`;
+  // What choosing this place means, in one line
+  const line=(S,k)=>{if(k<0)return`Comes to your hand like any other card.`;const no=putNo(S,q.c,k);if(no)return no;const o=S.all[S.slots[k]];if(!o)return'Stays up and acts for every client.';const n=detail.ofCard(o,S);return`${sym(n.n)} goes back into your deck.${n.t?`<small>${detail.effect(n.t,[])}</small>`:''}`};
+  const draw=()=>{const S=state(),n=detail.ofCard(q.c,S),no=at>=0&&!canPut(S,q.c,at),what=at<0?'Put in deck':S.slots[at]?'Swap it in':'Hang it';
+    box.innerHTML=`<div class="new">${pic(q.c)}<div><h2>${sym(n.n)}</h2>${n.t?`<p>${detail.effect(n.t)}</p><p class="words">${detail.terms(n.t).map(detail.meaning).join(' ')}</p>`:''}</div></div>
+<div class="to" role="group" aria-label="Where it goes"><button class="pack" data-k="-1" aria-pressed="${at<0}"><span class="pile2">${pic()}${pic()}${pic()}</span><b>Deck</b></button>${S.slots.map((id,k)=>{const o=S.all[id];return`<button class="hang${canPut(S,q.c,k)?'':' no'}" data-k="${k}" aria-pressed="${at===k}" aria-label="Frame ${k+1}, ${o?name(o):'empty'}"><span class="fr">${o?pic(o):''}</span><b>${o?'Swap':'Hang'}</b></button>`}).join('')}</div>
+<p class="line" aria-live="polite">${line(S,at)}</p>
+<div class="acts"><button class="act" data-do="back">Back</button><button class="main" data-do="go"${no?' disabled':''}>${what}${q.cost?` for ${lire(q.cost)}`:''}</button></div>`};
+  const close=()=>{box.hidden=true;box.innerHTML='';q=null},back=()=>{const f=q?.back;close();emit('place.shut',{});f?.()};
+  box.onclick=e=>{e.stopPropagation();const b=e.target.closest('button');if(!b)return e.target===box?back():0;if(b.dataset.do==='back')return back();if(b.dataset.do==='go'){const f=q.run,k=at;close();return f(k)}
+    at=+b.dataset.k;draw();emit('ui.select',{id:0,c:q.c});box.querySelector(`[data-k="${at}"]`).focus({preventScroll:true})};
+  addEventListener('keydown',e=>{if(box.hidden)return;if(e.key==='Escape'){e.preventDefault();back()}if(e.key!=='Tab')e.stopImmediatePropagation()},true);
+  return{open(o){q=o;at=-1;box.hidden=false;draw();box.querySelector('.main').focus({preventScroll:true});emit('place.open',{c:o.c})},close,on:()=>!box.hidden}};

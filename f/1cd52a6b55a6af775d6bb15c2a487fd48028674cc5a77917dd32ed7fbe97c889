@@ -1,0 +1,12 @@
+// What a thing does when it is pointed at, for cards, trinkets, the bell and the fire bowl.
+// It comes toward the camera along the line of sight, so it grows where it stands by being nearer, never by scale. It rises, swings round and settles facing the pointer.
+export const NEAR={ware:.13,tool:.07,hand:.075,offer:.055,slot:.07};// how much of the way to the camera
+// One spring per thing, kept in its userData: hv is how near it is (0 to 1), hs its speed. Returns hv.
+export const near=(u,on,dt,snap)=>{u.hv??=0;u.hs??=0;const to=on?1:0;if(snap){u.hs=0;return u.hv=to}
+  for(let left=Math.min(dt,.1);left>1e-5;left-=1/120){const h=Math.min(left,1/120);u.hs+=((to-u.hv)*520-u.hs*33)*h;u.hv+=u.hs*h}
+  if(!on&&Math.abs(u.hv)+Math.abs(u.hs)*.02<.002)u.hv=u.hs=0;return u.hv};
+// How a solid thing turns while it is near: with the pointer (px, py from -1 to 1), a swing as it is picked up, and a slow drift so its depth shows
+export const turn=(u,px,py,now)=>{const a=u.hv||0,s=Math.max(-1,Math.min(1,(u.hs||0)*.09));return[a*(.1-py*.12)-s*.1,a*(px*.3+Math.sin(now*1.5)*.13)+s*.3]};
+// The warm light that goes with the nearest thing; juice.js sets it
+export const lamp={x:0,y:0,z:0,a:0,next:0};
+export const lit=(p,a)=>{if(a>lamp.next){lamp.next=a;lamp.x=p.x;lamp.y=p.y;lamp.z=p.z}};
