@@ -1,0 +1,123 @@
+/* Loose words over the room: no plates, no boxes. Words are cream, points gold, balance rose, and every one carries its own soft dark behind it, so it reads over candle, wallpaper and card alike.
+   All sizes are in em of #stage, which follows the picture. Fonts are in ui/, listed in ui/FONTS.txt. */
+@font-face{font-family:Fell;src:url(ui/fell.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Fell;font-style:italic;src:url(ui/fell-i.woff2) format('woff2');font-display:swap}
+/* Fell's own figure 1 is a small capital I, so 110 reads as IIO: figures come from another face */
+@font-face{font-family:Num;src:url(ui/num.woff2) format('woff2');unicode-range:U+2B,U+30-39,U+D7;font-display:swap}
+:root{color-scheme:dark;--cream:#f8ebcd;--gold:#ffd27a;--rose:#ffa598;--lira:#cfe6a8;--dark:0 0 2px #0a0302,0 1px 3px #0a0302,0 0 .5em #0a0302e0,0 0 1em #0a0302b0;--blot:radial-gradient(closest-side,#0a0302d9,#0a0302b8 45%,#0a030200)}
+*{box-sizing:border-box;min-width:0}b{font-weight:400}[hidden]{display:none!important}html,body{height:100%}body{margin:0;overflow:hidden;background:#0a0302}
+#stage{font:400 20px/1.25 Num,Fell,Georgia,serif;font-size:clamp(14px,min(2.25vh,1.42vw),46px);color:var(--cream);text-shadow:var(--dark);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#stage.tall{font-size:clamp(15px,min(4.7vw,2.6vh),32px)}
+#stage,canvas{position:absolute;inset:0;width:100%;height:100%}canvas{touch-action:none}
+#shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(#0a0302a6,#0a030200 5em),radial-gradient(ellipse at 50% 45%,#0000 52%,#0009 100%)}
+.sr,#panel ul{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
+.at{position:absolute;left:0;top:0;margin:0;pointer-events:none;text-align:center}
+.pt,.cl{font-style:normal;white-space:nowrap}.pt{color:var(--gold)}.cl{color:var(--rose)}.li{font-style:normal;white-space:nowrap;color:var(--lira)}
+/* What the steps by the target multiply the points by */
+#read .now{color:var(--rose);font-size:1.25em}#read .now.m0{opacity:.6}
+/* A silver lira stands before every sum of money, here and in the shop */
+.li::before{content:'';display:inline-block;width:.82em;height:.82em;margin:0 .28em 0 .12em;vertical-align:-.08em;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff 0 7%,#fff0 32%),radial-gradient(circle,#aeb9bd 0 44%,#5f6a70 49% 55%,#e4ebee 60% 82%,#8b979d 100%);box-shadow:0 1px 2px #0a0302,0 0 3px #0a0302}
+.ic{width:1em;height:1em;fill:currentColor;vertical-align:-.12em;filter:drop-shadow(0 0 2px #0a0302)}.sy{white-space:nowrap}.sy .ic{margin-left:.26em}.sy .ic:first-child{margin:0 .1em 0 0}.sy.co .ic{margin:0 0 0 .22em}
+/* Buttons. .main is a brass plate and marks the next step: one on each screen. .act is a dark plate with a brass edge, for everything else */
+button{font:inherit;color:inherit;text-shadow:inherit;background:none;border:0;padding:.4em .7em;min-height:44px;cursor:pointer;border-radius:3px}button:hover{color:var(--gold)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.main,.act{pointer-events:auto;line-height:1.1;padding:.45em 1.1em;border:1px solid #c99a4a;border-radius:4px;transition:filter .12s,translate .08s}.act{color:var(--ink,#f8ebcd);background:linear-gradient(#2c1710f2,#170a07f2);box-shadow:inset 0 0 0 2px #170a07,inset 0 0 0 3px #c99a4a44,0 2px 8px #000a}.main{font-size:1.2em;color:#2a1206;text-shadow:0 1px 0 #ffeeb899;background:linear-gradient(#ffe6a0,#eebb55 45%,#c98a2c);border-color:#ffe9ae;box-shadow:inset 0 0 0 2px #e9b651,inset 0 0 0 3px #7a4a1477,0 3px 12px #000c,0 0 1.4em #ffb84a55}.main:hover,.main:focus-visible{color:#2a1206;filter:brightness(1.12)}.act:hover{color:#fff1cc;filter:brightness(1.3)}.main:active,.act:active{translate:0 2px;filter:brightness(.92)}.main:focus-visible,.act:focus-visible{outline:2px solid #fff1cc;outline-offset:2px}.main .li{color:inherit}.main,.act{white-space:nowrap}button:disabled{opacity:.6;cursor:default}.main:disabled,.act:disabled{filter:saturate(.4);translate:none}
+/* The score is a gold line along the very top */
+.bar{position:absolute;top:0;left:0;right:0;height:.24em;min-height:3px;background:#0a030299}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#8a5a1c,#ffd98a);box-shadow:0 0 10px #ffb84a;transition:width .6s}
+#hud{position:absolute;top:0;left:0;right:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:.55em 1.3em 0;pointer-events:none}#hud p{margin:0}.pts b{font-weight:400;font-size:1.75em;line-height:1;display:inline-block}#quota{opacity:.85}
+#when{display:flex;flex-direction:column;align-items:center;gap:.3em;line-height:1}#when small{font-size:1em;opacity:.8}.pips{display:flex;align-items:center;gap:.85em}.pips span{display:flex;align-items:center;gap:.36em}.pips .here i{width:.56em;height:.56em}.pips i.hard{border-radius:1px;rotate:45deg}.pips i{width:.42em;height:.42em;border-radius:50%;background:#f8ebcd66;box-shadow:0 0 4px #0a0302}.pips i.on{background:var(--gold);box-shadow:0 0 8px #ffb84a}.pips i.now{background:#0a030266;box-shadow:0 0 0 1.5px var(--gold),0 0 5px 2px #0a0302}
+#menu{justify-self:end;margin-right:-.7em;pointer-events:auto}#menu svg{display:none;width:1.45em;height:1em;stroke:currentColor;stroke-width:1.7;filter:drop-shadow(0 0 2px #0a0302) drop-shadow(0 1px 3px #0a0302)}
+.tall #hud{padding:.35em .8em 0}.tall .pts b{font-size:1.3em}.tall #quota{font-size:.9em}.tall .nt{font-size:.9em}.tall .pips{gap:.55em}.tall .pips span{gap:.36em}.tall .pips span:not(.here) i:not(:last-child){display:none}.pts{white-space:nowrap}.tall #menu span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.tall #menu{padding:.2em .55em;min-height:40px;margin-right:-.4em}.tall #menu svg{display:block}
+/* Dusk falls over the foot of the picture when words need it */
+#dusk{position:absolute;left:0;right:0;bottom:0;top:var(--foot,60%);pointer-events:none;opacity:0;transition:opacity .35s;background:linear-gradient(#0a030200,#0a0302d6 24%,#0a0302f0)}.ask #dusk,#stage:has(#panel:not([hidden])) #dusk{opacity:1}
+/* The client's question: small under the mirror, large as they sit down */
+#quote{width:max-content;max-width:15em;padding:.5em 1.1em;font-size:1.02em;line-height:1.2;text-wrap:balance}#quote::before{content:'';position:absolute;z-index:-1;inset:-.5em -.6em;background:var(--blot)}#quote b,#quote:not(.big) button{display:none}#quote.big .main{margin-top:.5em}#quote q{font-style:italic;quotes:'\201c' '\201d'}#quote .rule{display:block;margin-top:.25em}.rule{color:var(--gold)}
+#quote.big{inset:var(--foot) 0 0;top:calc(var(--foot) + 1.6em);width:auto;max-width:none;padding:0 1.2em;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.35em;font-size:1em}#quote.big::before{content:none}#quote.big b{display:block;font-weight:400;font-size:1.15em;opacity:.85}#quote.big q{font-size:2.1em;line-height:1.14;max-width:21em}#quote.big .rule{font-size:1.25em;margin:.1em 0 0}
+#quote.big>*{animation:rise .6s both}#quote.big q{animation-delay:.18s}#quote.big .rule,#quote.big .main{animation-delay:.4s}@keyframes rise{from{opacity:0;translate:0 .5em}}
+.tall #quote.big{justify-content:flex-start;top:calc(var(--foot) + 3%)}.tall #quote.big b{font-size:1em}.tall #quote.big q{font-size:1.4em}.tall #quote.big .rule{font-size:1.15em;margin-top:.4em}
+/* Points so far */
+#read{width:max-content;max-width:96vw;line-height:1.1}#read.under{visibility:hidden}#read em{display:block}#stage:not(.tall) #read em{max-width:7.5em}
+.tall #read .rule{display:block;font-size:.92em;margin-top:.1em}
+/* What a card does, beside it, and what a hung one pays, under its frame */
+#labels div{text-wrap:balance;position:absolute;left:0;top:0;pointer-events:none;font-size:.86em;line-height:1.15}#labels b,.badge b{font-weight:400;display:block;font-size:1.12em}#labels b i,.badge b i{font-style:normal}.k-p,.k-s{color:var(--gold)}.k-c{color:var(--rose)}.k-n{color:#c9d6ff}
+.badge{white-space:nowrap;font-size:.92em}.badge::before{content:'';position:absolute;z-index:-1;inset:-.3em -.9em;background:var(--blot)}.badge.lit b{color:#fff1cc;text-shadow:var(--dark),0 0 .5em #ff9a30}
+.tall #labels div{text-align:center;font-size:.76em}.tall .badge{font-size:.74em}#labels.few div{font-size:.8em}#labels .off,.badge.off{visibility:hidden}#stage:not(.tall):has(#tip:not([hidden])) #quote:not(.big){opacity:0}
+/* Choosing a card */
+#offer{position:absolute;inset:0;pointer-events:none}#offer .head{position:absolute;left:.6em;right:.6em;text-align:center}#offer h2{margin:0;font-weight:400;font-size:1.45em;line-height:1.1}
+#offer .cap{position:absolute;font-size:1.1em;pointer-events:auto;padding:0;min-height:0;line-height:1.2;text-wrap:balance;text-align:left}#offer .cap:empty{display:none}.tall #offer .cap{text-align:center}#offer .cap:hover{color:inherit}#offer .none{position:absolute;pointer-events:auto}
+.tall #offer h2{font-size:1.25em}
+/* The count and the client's answer */
+#panel{position:absolute;left:0;right:0;top:calc(var(--foot) + .6em);bottom:0;padding:0 1em .6em;display:flex;flex-direction:column;align-items:center;justify-content:safe center;text-align:center;z-index:3}#panel p{margin:.1em 0}#panel .says{font-size:1.25em;line-height:1.2;text-wrap:balance}#panel .main{margin-top:.35em}#panel .big{font-size:4em;line-height:.95;color:var(--gold)}#panel li b{font-weight:400}
+.tall #panel{justify-content:flex-start;padding-top:.5em}.tall #panel .says{font-size:1.05em}.tall #panel .says:has(+.pay span:nth-child(3)){display:none}.tall #panel .main{margin-top:.2em}
+/* The next hand, seen in the Crystal Ball */
+#peek{line-height:1.25;font-size:.95em;text-align:center}#peek::before{content:'';position:absolute;z-index:-1;inset:-.3em -.9em;background:var(--blot)}#peek small{display:block;font-size:.85em;opacity:.8}#peek>span{margin:0 .22em;white-space:nowrap}#stage:not(.tall) #peek{max-width:10.5em}.tall #peek small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.tall #peek{max-width:7em;font-size:.8em;line-height:1.15}
+#purse{display:flex;align-items:center;gap:.3em}#lire{pointer-events:auto;font-size:1.25em;line-height:1;min-height:40px;min-width:44px;padding:.2em .5em;text-align:left}.tall #purse{display:block}.tall #lire{display:block;font-size:1.1em;margin:0 0 0 -.5em}.shopping #lire{visibility:hidden}.pay{font-size:1.15em}#panel .pay>span{display:inline-block;white-space:nowrap}.pay span+span::before{content:'·';margin:0 .5em}
+/* The shop. Every thing for sale is a button laid over the real thing, with its price below. shop.js gives each its place, so nothing here moves when something else changes */
+
+#shop{position:absolute;inset:0;pointer-events:none}.shopping .pts,.shopping #when{visibility:hidden}#shop button{pointer-events:auto}#shop>*{position:absolute;margin:0;text-align:center}
+.shopping::after{content:'';position:absolute;inset:0;z-index:4;pointer-events:none;background:#0a0302;opacity:0;animation:enter .7s ease-in both}@keyframes enter{from{opacity:1}}
+.ware{padding:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;border-radius:.4em}.tag{display:flex;align-items:center;justify-content:center;gap:.35em;padding:.16em .6em .2em;border:1px solid #c99a4a;border-radius:4px;background:linear-gradient(#2c1710f2,#170a07f2);box-shadow:0 2px 6px #000a;line-height:1.1;white-space:nowrap;transition:filter .12s}.tag:empty{display:none}.tag .li{font-size:1.15em}.ware:hover{color:inherit}.ware.on .tag{filter:brightness(1.5)}.ware.dear .tag{border-color:#c99a4a55}.ware.dear .li{color:var(--rose);opacity:.85}.used .tag{opacity:.6;font-style:italic}
+.money{left:0;top:0;font-size:1.7em;line-height:1}.say{display:grid;place-content:center;font-size:1.15em;line-height:1.2;text-wrap:balance}.leave{display:flex;flex-direction:column;align-items:center;padding:0;min-height:0}.leave .main{font-size:1.2em}
+#shop~#tip.held,#tip.held{z-index:4}
+.acts{display:flex;flex-wrap:wrap;justify-content:center;gap:.45em .6em}
+.tall .money{font-size:1.25em}.tall .tag{font-size:.86em;padding:.12em .45em .15em}.tall .say{font-size:.92em}.tall .leave .main{font-size:1em;padding:.5em .7em}
+/* Menu: a short list under its button, over nothing else */
+#tools{position:absolute;inset:0;z-index:6}#tools .list{position:absolute;right:1.3em;top:3.4em;display:flex;flex-direction:column;gap:.3em;animation:drop .16s ease-out}#tools button{min-width:9.5em}@keyframes drop{from{opacity:0;translate:0 -.5em}}.tall #tools .list{right:.8em;top:3.3em}
+#keys{position:absolute;left:8px;bottom:8px;display:flex;gap:6px;z-index:4}#keys button{background:#0a0302e6}#keys button:not(:focus-visible){position:absolute;width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%)}
+/* The title, the rules and the credits stand at the foot of the picture, as a client's question does, and leave the room in view */
+#cover,#book,#credits{position:absolute;inset:0;z-index:6}#cover::before,#book::before,#credits::before{content:'';position:absolute;inset:var(--foot,60%) 0 0;background:linear-gradient(#0a030200,#0a0302d6 22%,#0a0302f4)}.reading #cover{visibility:hidden}
+.sheet,#book .foot,#credits .foot{position:absolute;left:0;right:0;bottom:0;top:var(--foot,60%);padding:1.4em 1.2em .8em;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5em;text-align:center}
+h1{margin:0;font-weight:400;font-size:4.6em;line-height:.95;letter-spacing:.01em;text-shadow:var(--dark),0 0 .35em #ff9a3055}.lead{margin:0 0 .5em;font-style:italic;font-size:1.3em}.go{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5em .7em}.go .main{font-size:1.5em}
+.rule1{max-width:34em;text-wrap:balance}.rule1 h2{margin:0;font-weight:400;font-size:1.9em;line-height:1.1;color:var(--gold)}.rule1 p{margin:.25em 0 0;font-size:1.25em;line-height:1.3}#book .acts{align-items:center}#book .act{min-width:44px;font-size:1.15em}#page{min-width:3.6em}
+#beam{position:absolute;pointer-events:none;border-radius:1.2em;opacity:0;transition:opacity .3s,left .35s,top .35s,width .35s,height .35s;box-shadow:0 0 0 2px #ffd27acc,0 0 2.2em .3em #ffb84a88,inset 0 0 2em #ffb84a44}#beam.on{opacity:1}
+.touch{display:none}@media(hover:none){.kbd,#full{display:none}.touch{display:inline}}
+#credits .foot{top:min(var(--foot,60%),45%);background:#0a0302e8}#credits .text{flex:1;overflow:auto;max-width:46em;font-size:.86em;line-height:1.35}#credits .credit{margin:.2em 0}.credit a{color:inherit}.credit summary{cursor:pointer;padding:.9em 0}.credit ul{margin:.3em 0 0;padding:0;list-style:none;columns:2;text-align:left}.credit li b{font-weight:400}
+.tall .sheet,.tall #book .foot{padding:1.1em .8em .5em;gap:.3em}.tall h1{font-size:3.3em}.tall .lead{font-size:1.1em;margin-bottom:.2em}.tall .go .main{font-size:1.3em;width:72%}.tall .go .act{font-size:.95em;padding:.4em .75em}.tall .rule1 h2{font-size:1.4em}.tall .rule1 p{font-size:1.02em;line-height:1.24}.tall .credit ul{columns:1}
+/* A phone on its side */
+@media(max-height:500px) and (orientation:landscape){.tag{font-size:.9em;padding:.02em .5em .08em}.leave .main{min-height:0;padding:.35em .8em}#hud{padding:.3em 1em 0}#menu{min-height:36px;padding-top:0;padding-bottom:0}.pts b{font-size:1.4em}button{min-height:36px;padding-top:.2em;padding-bottom:.2em}h1{font-size:2.6em}.lead{display:none}.sheet,#book .foot{padding:.7em 1em .3em;gap:.2em}.go .main{font-size:1.2em}.rule1{max-width:50em}.rule1 h2{font-size:1.3em}.rule1 p{font-size:1em;line-height:1.2;margin:0}#credits .foot{top:25%}#read .pot b{font-size:2.6em}#quote{font-size:.9em}#quote.big{top:calc(var(--foot) + .3em);gap:.1em}#quote.big q{font-size:1.5em}#labels.few div{font-size:.86em}#panel .says{font-size:1.05em}#panel{padding-bottom:0;line-height:1.1}#panel p{margin:0}.main{font-size:1.05em}.badge{font-size:.76em}#panel #next{position:absolute;right:1.4em;bottom:.7em;margin:0;min-height:40px;padding:.2em .9em}#when{position:absolute;left:13em;top:.75em}#menu{grid-column:3}#quote.big .main{margin-top:.2em;min-height:32px}#quote.big b{display:none}#quote.big .rule{font-size:1.1em}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* The note that says what a thing does. One look everywhere: the name large, what it does, what it is worth now, then the meaning of the words that are underlined. */
+#tip{width:max-content;max-width:21em;padding:.3em 1.2em;line-height:1.2;z-index:3;text-wrap:balance}#tip::before{content:'';position:absolute;z-index:-1;inset:-.5em -.7em;background:#0a0302d9;filter:blur(.75em)}
+#tip b{display:block;font-weight:400;font-size:1.45em;line-height:1.1;margin-bottom:.1em}#tip .does,#tip .now,#tip .next{display:block}#tip .does{font-size:1.08em}#tip .now,#tip .next{margin-top:.2em}#tip .now{font-style:italic}#tip .gain{font-size:1.2em;white-space:nowrap}
+dfn{font-style:normal;text-decoration:underline dotted;text-decoration-thickness:.09em;text-underline-offset:.2em;text-decoration-color:#a9d3e8;color:#cfe9f5}
+.word{display:block;margin-top:.5em;font-size:.86em;line-height:1.2;color:#e2d3b2;text-wrap:balance}.word dfn{text-decoration:none;font-size:1.1em}.word dfn::after{content:':'}.word dfn.cl{color:var(--rose)}.word dfn.li{color:var(--lira)}
+#tip .do{margin:.45em 0 0;font-style:italic}#tip .acts{margin:.2em 0 0;display:flex;flex-wrap:wrap;justify-content:center;gap:0 1em}#tip button{margin:.4em 0 .1em}#tip button:disabled{opacity:.6}
+.tall #tip{max-width:min(94vw,22em);font-size:1.1em}#tip:not(:has(b))::before{inset:-.35em -.8em}
+/* What each result pays, under the lire counter */
+#tip .rates{display:grid;grid-template-columns:auto auto;justify-content:center;gap:.1em 1.1em;margin:.35em 0;text-align:left;font-size:1.1em}.pay .li{margin-left:.15em}
+/* The words that the cards on offer use, once for all three */
+#offer .gloss{font-size:1.05em;line-height:1.2;min-height:1.2em}#offer .gloss .word{display:inline;margin:0 .3em}.tall #offer .cap{font-size:.84em;line-height:1.1}.tall #offer .gloss{font-size:.84em;padding:0}.tall #offer .head{text-align:left;left:114px;right:auto}.tall #offer .head.mid{text-align:center;right:52px}.tall #offer .head:not(.mid) .gloss,.tall #offer .head.mid h2{display:none}.tall #offer h2{line-height:1}.tall #offer .none{font-size:.92em}#stage:not(.tall) #offer .head>*{display:inline-block;vertical-align:baseline;margin:0 .35em}
+@media(max-height:500px) and (orientation:landscape){#offer h2{display:none}#offer .cap{font-size:.95em;line-height:1.1}#tip{font-size:.95em}#tip .word{margin-top:.3em}}
+/* Short: the name leads the line, and the meanings share one */
+#tip.at{padding:.2em .9em;line-height:1.16}#tip b:has(+.does){display:inline;font-size:1.25em;margin-right:.45em}#tip .does{display:inline}#tip .does+.now{display:block}.tall #tip{font-size:1em}#tip .words{display:block;margin-top:.15em}#tip .word{display:inline-block;margin:0 .5em}#tip .does+.now{margin-top:.1em}#tip .acts{margin-top:.1em}#tip .do{margin-top:.25em}
+#tip .rates{display:flex;flex-wrap:wrap;justify-content:center;gap:.1em 1.1em;margin:.15em 0;font-size:1.05em}#tip .rates>span{white-space:nowrap}
+
+
+/* The two piles on the table: words over them, and a clear button over the pile itself. */
+.pile{position:absolute;left:0;top:0;padding:0;min-height:0;white-space:nowrap;line-height:1;z-index:1;border-radius:4px}.pile span{position:absolute;left:50%;transform:translateX(-50%);bottom:100%;padding-bottom:.2em;font-size:.86em}.pile b{color:var(--gold);font-size:1.15em;font-weight:400}.pile:hover{box-shadow:0 0 1.2em .1em #ffb84a44}
+.tall .pile span{bottom:auto;top:calc(100% - .5em);padding:0;font-size:.74em}
+.ask .pile{display:none}
+/* Your deck, spread over the table: the cards are real, these are the words and the clear buttons over them */
+#pack{position:absolute;inset:0;z-index:6;cursor:default}#pack h2{position:absolute;top:.9em;left:0;right:0;margin:0;text-align:center;font-weight:400;font-size:2em;line-height:1.1;pointer-events:none}#pack h2 b{color:var(--gold);font-weight:400}
+#pack [data-id]{position:absolute;padding:0;min-height:0;border-radius:5%/2.7%;cursor:default}#pack small{position:absolute;left:0;right:0;top:40%;text-align:center;font-size:.95em;pointer-events:none}
+#pack .foot{position:absolute;left:0;right:0;bottom:1em;display:flex;flex-direction:column;align-items:center;gap:.4em;pointer-events:none}#pack .about{min-height:4.4em;max-width:min(36em,92vw);text-align:center;display:grid;align-content:end;line-height:1.2;text-wrap:balance}#pack .about:has(b){background:radial-gradient(closest-side,#0a0302d9 60%,#0a030200)}#pack .about>b{font-size:1.25em}#pack .about .now{font-style:italic}#pack .hint{opacity:.85}
+.spread>:is(#hud,#menu,#labels,#read,#quote,#tip,#offer,#shop,#cap,.pile,.badge,#badges){visibility:hidden}
+.tall #pack h2{font-size:1.6em}@media(max-height:500px) and (orientation:landscape){#pack h2{font-size:1.4em;top:.4em}#pack .foot{bottom:.4em;gap:.1em}#pack .about{min-height:2.6em}}
+
+#stage:has(>#panel:not([hidden])) .pile{visibility:hidden}
+#pack .acts{pointer-events:auto}#pack .acts button{pointer-events:auto}
+
+/* The turn between the table and the shop (turn.js): words wait until it has landed */
+.swing{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;backface-visibility:hidden;will-change:transform}img.swing{inset:auto;top:-12.5%;height:125%;object-fit:fill}
+#lid{position:absolute;inset:0;z-index:60}
+#shop,#labels,.pile,.badge,#quote,#read,#peek,#tip{transition:opacity .25s}
+.turning :is(#shop,#labels,.pile,.badge,#quote,#read,#peek,#tip,#dusk){opacity:0!important;transition:none}
+
+/* Where a card from the shop goes: your deck or a frame, below the counter */
+#place{position:absolute;z-index:3;left:5%;bottom:1.1em;width:43%;display:flex;justify-content:center;gap:1.1em;animation:rise .2s ease-out}#place[hidden]{display:none}@keyframes rise{from{opacity:0;translate:0 1em}}
+#place button{padding:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:.15em;transition:translate .12s,filter .12s}#place b{font-weight:400;font-size:1.05em;line-height:1.1;padding:.05em .7em .1em;border-radius:4px;color:#2a1206;background:var(--gold);text-shadow:none}#place button:is(:hover,:focus-visible,.hot){translate:0 -.35em;filter:brightness(1.35)}#place.shut{pointer-events:none}#place.shut b{visibility:hidden}.tall.placing [data-key=cut],.tall.placing [data-key=roll]{visibility:hidden}
+#place .fr{position:relative;display:block;width:4.4em;height:7.6em;background:url(ui/frame.webp) center/100% 100%;filter:drop-shadow(0 .25em .5em #000)}#place .fr img{position:absolute;left:17.4%;top:19.6%;width:66%;height:71.2%;border-radius:2px}
+#place .pile2{position:relative;display:block;width:4.1em;height:6.9em}#place .pile2 img{position:absolute;left:0;top:0;width:3.6em;border-radius:5%/2.7%;box-shadow:0 1px 4px #000a}#place .pile2 img:nth-child(2){translate:.2em .13em}#place .pile2 img:nth-child(3){translate:.4em .26em}
+.placing :is(.say){visibility:hidden}.ware[data-key^="cards:"]{touch-action:none;cursor:grab}.carry #tip{visibility:hidden}.carry #shop button{cursor:grabbing}
+.tall #place{left:0;width:67%;bottom:.5em;gap:.3em;padding:.5em .2em;background:linear-gradient(#1a0d07e0,#1a0d07f5);border-top:1px solid #c99a4a66;border-radius:0 6px 0 0}.tall #place .fr{width:3.7em;height:6.4em}.tall #place .pile2{width:3.5em;height:5.7em}.tall #place .pile2 img{width:3em}.tall #place b{padding:.05em .45em .1em}
+@media(max-height:500px) and (orientation:landscape){#place{bottom:.2em;gap:.7em}#place .fr{width:3.3em;height:5.7em}#place .pile2{width:3.1em;height:5.1em}#place .pile2 img{width:2.65em}}

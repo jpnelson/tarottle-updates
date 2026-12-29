@@ -1,0 +1,170 @@
+// What effects do, shown on the table with the things themselves, so that nobody has to read it.
+// juice.js hands over its tools (k) and calls these at the right moment. All waits go through k.wait and k.tween, so a tap hurries them.
+import {works,hidden} from '../rules.js';import {RULES,ruleOf} from '../clients/special.js';
+export const makeActs=k=>{
+const{T,ctx,scene,still,wait,tween,held,v3,S,lay,label,explain}=k,lerp=(a,b,t)=>a+(b-a)*t,sm=t=>t*t*(3-2*t),outC=t=>1-(1-t)**3;
+const G=[.62,1,.42],PALE=[.7,1,.82];
+// The top of the deck: where it is, how it is turned, how big a card on it is
+const pile=()=>{const p=ctx.pile?.();if(p)return p;const f=lay().frame(0),[x,y,z,s]=lay().deck;if(y<-8)return{at:[f[0]-.38*f[2],f[1]-2.21*f[2],1],turn:[0,Math.PI,0],s:.4};return{at:[x,y,z+.3],turn:[-.12,Math.PI+.16,0],s}};
+const lastLaid=()=>{const l=S().sp.flatMap(id=>S().under?.[id]?[id,S().under[id]]:[id]);return l.filter(id=>!S().all[id].m).at(-1)};
+const placeOf=id=>S().sp.findIndex(i=>i===id||S().under?.[i]===id);
+const owner=m=>{const j=S().slots.findIndex(id=>id&&S().all[id].m===m);if(j>=0)return{id:S().slots[j],slot:j,over:k.overFrame(j),place:[...lay().frame(j).slice(0,3),0]};const i=S().sp.findIndex(id=>S().all[id].m===m);return i<0?null:{id:S().sp[i],slot:-1,spot:i,over:k.overSpot(i),place:k.spotAt(i)}};
+const wake=(m,w,a=1)=>{const o=held.get(w.id);if(o){o.userData.pop=1;k.glint(o,k.GOLD,.45);k.ringed(o,k.GOLD,1.1)}if(w.slot>=0)k.nudge(w.slot);k.show_(m,w.slot,o,a,1,w.place)};
+const at=(p)=>ctx.toScreen(p[0],p[1],p[2]);
+
+// The Empress: a second card comes out of your last one and flies into the deck.
+const copy=async()=>{const w=owner('empress'),c=S().all[S().born],src=lastLaid();if(!w||!c||!src)return;const i=placeOf(src),[x,y,z,s]=lay().spot(i),from=held.get(src),here=k.overSpot(i);
+  k.light([w.id,src]);explain('The Empress',ctx.about(S().all[w.id]));wake('empress',w);k.emit('effect.copy',{id:src,born:S().born,i});
+  if(still){label(here,'Copied','cl','The Empress',1.4);await wait(1.2);return}
+  k.ui.comet(w.over,at([x,y,z+.4]),.26,'170,255,120');await wait(.26);if(from){from.userData.pop=.9;k.ringed(from,G,.9);k.glint(from,G,.4)}
+  const g=ctx.card(c);g.userData.ghost=1;scene.add(g);const turned=from?from.rotation.z:0,up=[x+(x>lay().spot(0)[0]+.1?-.7:.7)*s,y+.75*s,z+1.5];
+  k.rings.add(x,y,z+.3,1.1*s,G,.5);label(at([up[0],up[1]+.95*s,up[2]]),'Copy','cl','',.7);
+  try{await tween(.42,t=>{const e=outC(t);g.position.set(lerp(x,up[0],e),lerp(y,up[1],e),lerp(z+.05,up[2],e));g.scale.setScalar(s*lerp(1,1.08,e));g.rotation.set(-.13*(1-e),Math.sin(t*Math.PI)*.5,turned*(1-e));if(Math.random()<.7)k.P.add({x:g.position.x+(Math.random()-.5)*s,y:g.position.y+(Math.random()-.5)*2*s,z:g.position.z-.1,vx:0,vy:.4,vz:0,c:G,size:.07,life:.6,g:-.3,shape:0,drag:1})});
+    k.glint(g,G,.35);await wait(.16);
+    await tween(.5,t=>{const p=pile(),e=sm(t),a=Math.sin(t*Math.PI);g.position.set(lerp(up[0],p.at[0],e),lerp(up[1],p.at[1],e)+a*.9,lerp(up[2],p.at[2],e)+a*.8);g.scale.setScalar(lerp(1.08*s,p.s,e));g.rotation.set(lerp(0,p.turn[0],e),lerp(0,p.turn[1],e),lerp(0,p.turn[2],e));for(let n=2;n--;)k.P.add({x:g.position.x,y:g.position.y+(Math.random()-.5),z:g.position.z-.1,vx:0,vy:0,vz:0,c:G,size:.08,life:.45,g:.4,shape:0,drag:1})});
+    const p=pile();k.jolt(ctx.deck,{vy:-2,wz:1.2,wx:-1.4});k.kick(.14);k.burst(v3(p.at[0],p.at[1],p.at[2]+.2),14,G,{speed:2,up:1.4,life:.7,size:.045});label(at(p.at),'+1 card','cl','Your deck',1);k.emit('effect.copied',{id:S().born})}
+  finally{scene.remove(g);g.children[1].material.dispose()}await wait(.4)};
+
+// Death: the scythe goes round the last card, and it burns.
+const reap=async id=>{const w=owner('death');if(w){k.light([w.id,id]);explain('Death','Destroys the last number or face card you laid.');wake('death',w,.6);const i=placeOf(id),[x,y,z]=lay().spot(i);
+    if(!still){k.ui.comet(w.over,at([x,y,z+.4]),.26,'170,255,210');await wait(.26);k.show_('death',-1,held.get(id),1,1,k.spotAt(i));await wait(.3)}label(k.overSpot(i),'Destroyed','no','Death',1.1)}
+  await k.burn(id,S().all[id]);await wait(.15)};
+
+// A blade of light through a card, from the King of Swords
+let blade=null;const slash=async(id,by)=>{const o=held.get(id),q=held.get(by);if(!o||still)return;blade??=new T.PlaneGeometry(1,1);const m=new T.Mesh(blade,new T.MeshBasicMaterial({color:new T.Color(1.6,1.9,2.6),transparent:true,blending:T.AdditiveBlending,depthTest:false,depthWrite:false,toneMapped:false}));m.renderOrder=7;const s=o.scale.x,a=q&&q.position.x<o.position.x?-.9:.9;m.rotation.z=a;scene.add(m);
+  k.emit('effect.slash',{id,by});await tween(.2,t=>{const d=lerp(1.5,-1.5,outC(t))*s;m.position.set(o.position.x-Math.sin(a)*d,o.position.y+Math.cos(a)*d,o.position.z+.5);m.scale.set(.07*(1-t*.6),2.4*s*Math.sin(Math.min(1,t+.15)*Math.PI),1)});scene.remove(m);m.material.dispose();k.jolt(o,{wz:a>0?-3:3,vz:2});k.ringed(o,[.5,.66,1],.5);k.kick(.2)};
+
+// Why a Major paid nothing this time, in a few words
+const most=l=>Math.max(0,...[0,1,2,3].map(s=>l.filter(c=>c.s===s).length));
+const why=(m,r)=>{const l=S().sp.flatMap(id=>S().under?.[id]?[id,S().under[id]]:[id]).map(id=>S().all[id]).filter(c=>!c.m),top=Math.max(...S().path.map(Math.abs));if(!r.x&&!['magician','emperor','lovers','hanged','temperance','star','judgement','world','empress'].includes(m))return'No balance to add to';
+  return{magician:'No face cards laid',priestess:`${new Set(l.map(c=>c.s)).size} of 4 suits`,hierophant:`${most(l)} of 3 in one suit`,empress:'No card to copy',lovers:'First target was nearer',strength:'No 6, 7 or 8',hermit:'Other frames are full',justice:'Not dead on',hanged:'No number to turn',death:'None destroyed yet',temperance:'No light and dark in turn',tower:`Reached ${top} of 12`,star:'No numbers laid',moon:'Dark is not ahead',sun:'Light is not ahead',world:'Never went past 15',chariot:'Never changed sides'}[m]||'Nothing'};
+
+// ---- Majors, as they start to work ----
+// Where step v is on the dial's rim, on the stage and in the room
+const rim=v3(),dial=v=>{const w=ctx.room,a=v/15*1.415;w.rig.updateWorldMatrix(true,false);return w.rig.localToWorld(rim.set(Math.sin(a)*w.gemR,Math.cos(a)*w.gemR,-.1))},onDial=v=>{const p=dial(v);return ctx.toScreen(p.x,p.y,p.z)};
+// Nothing may point at a target that is still hidden
+const veiled=()=>hidden(S());
+const D=ctx.dial||{},letGo=()=>{D.hold=D.second=null},glowAt=(p,c,n=16)=>{k.rings.add(p.x,p.y,p.z+.3,.5,c,.45);k.burst(v3(p.x,p.y,p.z+.3),n,c,{speed:2.2,up:.6,life:.6,size:.04})};
+// Until the card has come down, the target stays where it was
+const before=c=>{if(still||S().ph!=='play')return;if(c.m==='emperor'&&S().aim!==S().goal)D.hold=S().aim;else if(c.m==='lovers')D.second=S().goal;else return;wait(1.8).then(letGo)};
+ctx.on('major.hang',({c})=>before(c));ctx.on('card.lay',({c})=>c.m&&before(c));
+const RIM={emperor:[1,.3,.12],lovers:[1,.35,.5]};
+const start=async(m,w)=>{if(still||S().ph!=='play'||veiled()&&(m==='emperor'||m==='lovers')){letGo();return}const g=S().goal;
+  if(m==='emperor'){k.ui.comet(w.over,onDial(S().aim),.2,'255,110,60');await wait(.2);k.emit('effect.target',{from:S().aim,to:g});glowAt(dial(S().aim),RIM.emperor);D.hold=null;await wait(.45);if(S().goal!==g||S().ph!=='play')return;k.gemHit(.8);glowAt(dial(g),RIM.emperor,24);label([onDial(g)[0],onDial(g)[1]+34],'Target 12','no','',1)}
+  else if(m==='lovers'){k.ui.comet(w.over,onDial(g),.2,'255,120,160');D.second=g;await wait(.2);k.emit('effect.target',{from:g,to:-g,second:1});glowAt(dial(g),RIM.lovers);await tween(.55,t=>{D.second=lerp(g,-g,sm(t));const p=dial(D.second);k.P.add({x:p.x,y:p.y,z:p.z+.2,vx:0,vy:0,vz:0,c:RIM.lovers,size:.12,life:.5,g:0,shape:0,drag:1})});D.second=null;if(S().goal!==g||S().ph!=='play')return;glowAt(dial(-g),RIM.lovers,20);label([onDial(-g)[0],onDial(-g)[1]+34],'2nd target','no','',1)}
+  else if(m==='judgement'){const i=ctx.spots()-1;if(S().sp.length>i)return;const[x,y,z,s]=lay().spot(i);k.ui.comet(w.over,at([x,y,z]),.28,'255,230,170');await wait(.28);k.emit('effect.place',{i});k.rings.add(x,y,z+.2,1.1*s,k.GOLD,.6);k.burst(v3(x,y,z+.2),18,k.GOLD,{speed:2.4,up:1,life:.7,size:.045});label(k.overSpot(i),'+1 card','cl','',1)}
+  else if(m==='chariot'&&S().raced){const to=onDial(S().b);k.ui.comet(w.over,to,.24,'255,170,80');k.emit('effect.race',{to:S().b});for(let n=0;n<5;n++)wait(.05*n).then(()=>{const p=dial(S().goal*(1-n/4)+S().b*n/4);k.rings.add(p.x,p.y,p.z+.2,.3,[1,.6,.22],.35)})}};
+const hung=(m,j)=>{const w=owner(m);return w&&(j===undefined||w.slot===j)?start(m,w):letGo()};
+ctx.on('client.in',()=>{letGo();if(still)return;const g=S(),l=['lovers','judgement'].filter(m=>works(g,m));wait(1.3).then(()=>{if(S()===g&&g.ph==='play'&&!g.sp.length)for(const m of l)if(works(g,m))hung(m)})});
+
+// ---- Majors, as a card lands ----
+// f is the card that landed at place i. o its object
+const three=(o,f)=>{const side=f.w*(S().way?.[f.id]||1)*Math.sign(f.w||1)>0?1:0,p=ctx.room.pans[side].getWorldPosition(v3()),to=ctx.toScreen(p.x,p.y,p.z);for(let n=0;n<3;n++)wait(n*.1).then(()=>k.ui.comet(k.overSpot(placeOf(f.id)),to,.24,f.w>0?'255,230,170':'140,160,255'))};
+const landed=(f,o,i)=>{if(still||!o)return;const did=(f.did||[]).map(d=>d[2]),way=S().way?.[f.id]||Math.sign(f.w),blind=veiled();
+  if(did.some(t=>/^(Backwards, )?×3$/.test(t)))three(o,f);
+  if(did.some(t=>/^Backwards/.test(t))){k.perform(o,'hang');k.emit('effect.turn',{id:f.id,i})}
+  else if(f.w&&works(S(),'star')){const w=owner('star'),g=onDial(ctx.target(S().b));if(way!==Math.sign(f.w)){k.ui.comet(w.over,k.overSpot(i),.2,'170,210,255');wait(.2).then(()=>{k.perform(o,'tilt');k.ringed(o,[.6,.85,1],.8);if(!blind)k.ui.comet(k.overSpot(i),g,.26,'170,210,255');label(k.overSpot(i),'To the target','no','The Star',.8)});k.emit('effect.star',{id:f.id,i})}else if(!blind)k.ui.comet(k.overSpot(i),g,.26,'170,210,255')}
+  // the Magician: the face card does it all a second time
+  if(did.some(t=>/^Twice/.test(t))){const w=owner('magician');k.ui.comet(w.over,k.overSpot(i),.26,'220,150,255');k.emit('effect.twice',{id:f.id,i});wait(.32).then(()=>{if(!o.parent)return;k.perform(o,'twice');k.glint(o,[.85,.45,1],.45);k.ringed(o,[.85,.45,1],.9);const[x,y,z,s]=lay().spot(i);k.rings.add(x,y,z+.14,1.1*s,[.85,.45,1],.5);label(at([x,y-.2*s,z+.6]),'×2','tm','',.8);const p=ctx.room.plate.getWorldPosition(v3());if(f.got)k.ui.comet(k.overSpot(i),ctx.toScreen(p.x,p.y,p.z),.3,'255,205,110')})}
+  // Temperance: light and dark poured into each other
+  if(f.w&&works(S(),'temperance')){const l=S().sp.flatMap((id,j)=>[[id,j],[S().under?.[id],j]]).filter(([id])=>S().all[id]?.w),a=l.at(-2);if(a&&(S().all[a[0]].w>0)!==(f.w>0))for(let n=0;n<4;n++)wait(n*.05).then(()=>k.ui.comet(k.overSpot(n%2?i:a[1]),k.overSpot(n%2?a[1]:i),.24,n%2?'255,190,90':'110,200,255'))}};
+// The World: the needle leaves one end of the dial and comes in at the other
+ctx.on('scales.move',({from,round})=>{const w=round&&!still&&owner('world');if(!w)return;const e=15*Math.sign(round);k.emit('effect.round',{way:Math.sign(round)});wake('world',w,.7);wait(.35).then(()=>{glowAt(dial(e),[.75,1,.4],20);k.ui.comet(onDial(e),onDial(-e),.3,'200,255,130');label([onDial(-e)[0],onDial(-e)[1]+30],'Round to the other side','no','The World',1)})});
+
+// ---- Why a Major pays, shown from the things that made it so. Runs in the count, before the amount flies off ----
+// to: where the Major is on the stage
+const because=async(m,{id,to,amount,q})=>{if(still)return;const s=S(),gemAt=onDial(ctx.target(s.b)),from=(p,c,n=1,gap=.05)=>{for(let j=0;j<n;j++)wait(j*gap).then(()=>k.ui.comet(p,to,.2,c))};
+  if(m==='justice'||m==='devil'){k.gemHit(1);const p=dial(ctx.target(s.b));k.rings.add(p.x,p.y,p.z+.3,.6,k.GOLD,.5);from(gemAt,m==='devil'?'255,100,50':'220,235,255',2);const n=amount/2;label([gemAt[0],gemAt[1]+34],m==='justice'&&n>1?`${n} times in a row`:'Dead on','no','',.7);await wait(.22*q)}
+  else if(m==='tower'){const v=s.path.find(v=>Math.abs(v)>=12),p=dial(v);k.kick(.25);k.burst(v3(p.x,p.y,p.z+.3),22,[.7,.8,1],{speed:4,up:1,life:.5});k.rings.add(p.x,p.y,p.z+.3,.6,[.6,.7,1],.4);from(onDial(v),'190,205,255',3,.03);label([onDial(v)[0],onDial(v)[1]+30],`Reached ${Math.abs(v)}`,'no','',.8);await wait(.2*q)}
+  else if(m==='chariot'){if(!amount)return;let was=0,n=0;for(const v of s.path){const g=Math.sign(v);if(g){if(was&&g!==was)n++;was=g}}if(!n)return;const p=dial(0);k.rings.add(p.x,p.y,p.z+.3,.55,[1,.6,.22],.5);from(onDial(0),'255,170,80',Math.min(5,n),.06);under(onDial(0),`Changed sides ${n===1?'once':n+' times'}`,'no','',.8);await wait(.2*q)}
+  else if(m==='hermit'){for(let j=0,n=0;j<s.slots.length;j++)if(s.slots[j]!==id){const p=k.overFrame(j);wait(.09*n++).then(()=>{k.nudge(j);k.ui.comet(p,to,.2,'255,190,90')});label(p,'Empty','no','',.8)}await wait(.24*q)}
+  else if(m==='moon'||m==='sun'){const g=m==='sun'?1:-1,lead=amount/2,l=[...new Set([...s.deck.filter(i=>i!==s.born),...s.gone?[s.gone]:[]])],sum=g=>l.reduce((a,i)=>a+Math.max(0,g*(s.all[i].w||0)),0),p=at(pile().at),L=sum(1),K=sum(-1);
+    label([p[0],p[1]-20],(L-K)*g===lead?`${g>0?'Light':'Dark'} ${g>0?L:K}, ${g>0?'dark':'light'} ${g>0?K:L}`:`${lead} ahead`,'no','Your deck',1);from(p,g>0?'255,215,120':'140,160,255',Math.min(9,lead),.03);await wait(.3*q)}
+  else if(m==='death'){const n=amount/4,p=k.overSpot(0);label([to[0],to[1]+34],`${n} destroyed`,'no','',.8);for(let j=0;j<Math.min(8,n);j++)wait(j*.03).then(()=>k.ui.comet([to[0]+(j%2?1:-1)*(50+j*6),to[1]+70],to,.22,'255,120,50'));await wait(.2*q)}
+  else if(m==='fool'){const i=s.sp.length-1;k.ringed(held.get(k.at_(i)),k.GOLD,.6);from(k.overSpot(i),'255,215,120');await wait(.2*q)}
+  else if(m==='magician'){for(let i=0;i<s.sp.length;i++)for(const c of[s.sp[i],s.under?.[s.sp[i]]])if(s.all[c]?.e){const o=held.get(c);k.perform(o,'twice');k.ringed(o,[.85,.45,1],.7);label(k.overSpot(i),'×2','tm','',.7)}await wait(.2*q)}
+  else if(m==='lovers'){k.gemHit(1);const p=dial(ctx.target(s.b));k.rings.add(p.x,p.y,p.z+.3,.6,RIM.lovers,.5);k.ui.comet(to,gemAt,.22,'255,120,160');label([gemAt[0],gemAt[1]+34],'Nearer target','no','',.8);await wait(.2*q)}
+  else if(m==='emperor'){k.gemHit(.8);k.ui.comet(to,gemAt,.22,'255,110,60');await wait(.12*q)}
+  else if(m==='judgement'){const i=s.sp.length-1;k.ringed(held.get(k.at_(i)),k.GOLD,.7);k.ui.comet(to,k.overSpot(i),.22,'255,230,170');label(k.overSpot(i),'6th card','no','',.8);await wait(.15*q)}};
+
+// ---- Tools for the rest ----
+const HOT={w:'255,150,70',c:'255,120,140',s:'140,170,255',p:'255,215,110'},TINT={w:[1,.5,.16],c:[1,.36,.42],s:[.5,.66,1],p:[1,.8,.3]},BAD=[1,.16,.1];
+// Every card in the reading, in order, as [id, card, place]
+const lain=()=>S().sp.flatMap((id,i)=>[[id,i],[S().under?.[id],i]]).filter(([id])=>id).map(([id,i])=>[id,S().all[id],i]),ofSuit=n=>lain().filter(([,c])=>!c.m&&c.s===n);
+// Light runs along the dial's rim from step a to step b
+const sweep=(a,b,c,d=.3)=>{const n=Math.max(3,Math.min(12,Math.round(Math.abs(b-a))+1));for(let j=0;j<=n;j++)wait(d*j/n).then(()=>{const p=dial(lerp(a,b,j/n));k.P.add({x:p.x,y:p.y,z:p.z+.35,vx:0,vy:0,vz:0,c,size:.13,life:.55,g:0,shape:0,drag:1});if(j===n)k.rings.add(p.x,p.y,p.z+.3,.45,c,.4)})};
+// Cards send their light to a point, one after another
+const send=(l,to,col,rgb,gap=.06)=>l.forEach(([id,,i],n)=>wait(n*gap).then(()=>{const o=held.get(id);if(o){o.userData.pop=.6;k.ringed(o,col,.6)}k.ui.comet(k.overSpot(i),to,.22,rgb)}));
+const over=id=>{const o=held.get(id);return o&&at([o.position.x,o.position.y+.6*o.scale.y,o.position.z])};
+const plate=()=>{const p=ctx.room.plate.getWorldPosition(v3());return ctx.toScreen(p.x,p.y,p.z)},under=(p,t,kind='no',small='',d=1)=>label([p[0],p[1]+34],t,kind,small,d);
+// When each card in hand was dealt, to tell the kept ones from the new
+let clock=0;const dealt=new Map();ctx.on('card.deal',({id,kind})=>{if(kind==='hand')dealt.set(id,clock)});ctx.on('card.lay',()=>clock++);
+
+// ---- Pages, Knights, Queens and Kings, laid (i) or hung (i is -1) ----
+ctx.on('court.act',({key:e,id,i,from,to})=>{if(still)return;const s=S(),j=s.slots.indexOf(id),me=i>=0?k.overSpot(i):j>=0?k.overFrame(j):null;if(!me)return;const t=e[1],rgb=HOT[t],col=TINT[t],g=()=>onDial(ctx.target(s.b)),earlier=n=>{const l=ofSuit(n),q=l.findIndex(([x])=>x===id);return q<0?l:l.slice(0,q)},hand=f=>s.ph==='play'&&wait(.45).then(()=>s.hand.filter(x=>!s.all[x].m&&f(x)).forEach((x,n)=>wait(n*.06).then(()=>{const p=over(x);if(p){k.ui.comet(me,p,.24,rgb);k.ringed(held.get(x),col,1)}})));
+  if(e==='fw'){const l=earlier(0).slice(-1);if(l.length){send(l,me,col,rgb);wait(.2).then(()=>{const p=k.overSpot(l[0][2]);label([p[0],p[1]+30],'+10 more','pt why','',.9)})}}
+  else if(e==='fc'){if(i>=0){const n=2*(works(s,'magician')?2:1),x=s.hand.filter(q=>!s.all[q].m).slice(-n);hand(q=>x.includes(q))}}
+  else if(e==='fs'){hand(q=>s.all[q].w);if(s.ph==='play'&&s.hand.length&&!veiled())wait(.75).then(()=>k.ui.comet(me,g(),.26,rgb))}
+  else if(e==='fp')hand(q=>i<0||(dealt.get(q)??-1)<clock);
+  // hung, the Knights leave the scales alone and give points for where they stand
+  else if(i<0&&(e==='cs'||e==='cp')){if(s.b){sweep(0,s.b,col,.2);wait(.2).then(()=>{for(let n=0;n<3;n++)wait(n*.05).then(()=>k.ui.comet(onDial(s.b),me,.22,rgb));under(onDial(s.b),`${Math.abs(s.b)} from level`,'no','',.8)})}}
+  else if(i<0&&e==='cc'){if(!ctx.off(s.b)){k.gemHit(1);k.ui.comet(g(),me,.24,rgb);under(g(),'Dead on','no','',.8)}else under(me,'Not dead on','no','',.8)}
+  else if(e==='cw'){const l=lain(),q=l.findIndex(([x])=>x===id),b=(q<0?l:l.slice(0,q)).findLast(([,c])=>c.w||/^c/.test(c.e||''));if(b)send([b],me,col,rgb);if(from!==to)sweep(from,to,col)}
+  else if(e==='cc'||e==='cs'||e==='cp'){if(from!==to)sweep(from,to,col);if(e==='cc'&&!veiled())k.gemHit(.4);if(e==='cs'&&from)wait(.3).then(()=>under(onDial(to),'Flipped','no','',.8));if(e==='cp')wait(.3).then(()=>under(onDial(0),'Level','no','',.8))}
+  else if(e==='qw'){const n=s.sp.length;if(s.ph==='play'&&n<ctx.spots()){const[x,y,z,q]=lay().spot(n);k.ui.comet(me,at([x,y,z]),.26,rgb);wait(.26).then(()=>{k.rings.add(x,y,z+.2,1.05*q,col,.6);label(k.overSpot(n),'×3','tm','',1)})}}
+  else if(e==='qp'){const p=plate();k.ui.comet(p,me,.2,rgb);wait(.22).then(()=>{for(let n=2;n--;)wait(n*.08).then(()=>k.ui.comet(me,p,.22,rgb));under(p,'×2','tm','',.8)})}
+  else if(e==='qs'||e==='qc'){if(veiled())return;k.ui.comet(me,g(),.28,rgb);wait(.28).then(()=>k.gemHit(.6))}
+  else if(e==='kw')send(earlier(0),me,col,rgb);else if(e==='kc')send(ofSuit(1),me,col,rgb)});
+// In the count: where a Queen's or King's balance comes from
+const courtPays=async e=>{if(still)return;const q=e==='kc'?ofSuit(1):[],i=lain().find(([,c])=>c.e===e);if(e==='kc'&&i)send(q,k.overSpot(i[2]),TINT.c,HOT.c,.05);else if(e==='qs'&&i){k.gemHit(.8);k.ui.comet(onDial(ctx.target(S().b)),k.overSpot(i[2]),.2,HOT.s)}else return;await wait(.18)};
+
+// ---- Trinkets that change a rule show it the moment they do ----
+const own=t=>S().tr?.includes(t),stand=t=>ctx.trinket(t),from=(t,to,rgb='255,210,130')=>{const q=stand(t);if(q){k.rings.add(q.x,q.y,q.z+.5,.6*q.s,k.GOLD,.4);k.ui.comet(q.mid,to,.26,rgb);k.emit('effect.trinket',{key:t})}return q};
+// The card before this one that its streak skips over, for the Red Thread
+const skipped=id=>{const l=lain().filter(([,c])=>c.w),n=l.findIndex(([x])=>x===id),d=c=>c.w>0;if(n<2||d(l[n][1])===d(l[n-1][1]))return null;return d(l[n][1])===d(l[n-2][1])?l[n-2]:null};
+const helped=(f,i)=>{const s=S();if(!f.w)return;const me=k.overSpot(i);
+  if(own('thread')&&!works(s,'temperance')){const q=skipped(f.id);if(q){from('thread',me,'255,60,50');const a=k.overSpot(q[2]);for(let n=0;n<7;n++)wait(.2+n*.035).then(()=>k.ui.comet(a,me,.24,'255,50,40'));wait(.3).then(()=>label([(a[0]+me[0])/2,a[1]-26],'Streak holds','no','',.9))}}
+  if(own('lead')){from('lead',me,'190,190,210');wait(.24).then(()=>under(me,'Moves ×2','no','',.8))}
+  else if(own('whet')&&f.c.s===2){from('whet',me,HOT.s);wait(.24).then(()=>under(me,'Moves ×2','no','',.8))}
+  if(own('fork'))from('fork',me,'255,230,170')};
+// In the count: the cards that make a trinket pay
+const trinketPays=async(t,to)=>{if(still)return;const l=lain().filter(([,c])=>!c.m),n=l.length;let q=null,col=k.GOLD,rgb='255,215,120';
+  if(t==='tinder')q=ofSuit(0),col=TINT.w,rgb=HOT.w;else if(t==='cup')q=ofSuit(1),col=TINT.c,rgb=HOT.c;else if(t==='clover')q=[0,1,2,3].map(s=>l.find(([,c])=>c.s===s)).filter(Boolean),col=G,rgb='150,255,110';
+  else if(t==='ring'){const s=[0,1,2,3].find(s=>ofSuit(s).length>3);q=s===undefined?null:ofSuit(s)}
+  else if(t==='cat'){const d=l.filter(([,c])=>c.w);let a=[],b=[],gap=1;for(const e of d){if(e[1].w<0)a.push(e);else if(own('thread')&&gap&&a.length)gap=0;else{a=[];gap=1}if(a.length>b.length)b=[...a]}q=b.slice(0,3);col=[.5,.6,1];rgb='140,160,255'}
+  else if(t==='box'){const e=document.querySelector('#lire');if(e)for(let j=0;j<Math.min(8,S().lire-(S().res?.pay||0)-(S().res?.night||0));j++)wait(j*.04).then(()=>k.ui.comet(k.mid(e),to,.24,'222,232,238',.6));await wait(.2);return}
+  else if(t==='hourglass'){for(let j=S().sp.length;j<ctx.spots();j++){const[x,y,z,s]=lay().spot(j);k.rings.add(x,y,z+.2,s,k.GOLD,.5);k.ui.comet(k.overSpot(j),to,.22,rgb);label(k.overSpot(j),'Not laid','no','',.7)}await wait(.2);return}
+  else if(t==='skull'||t==='blind'||t==='candle')return;
+  if(q?.length){k.light(q.map(([id])=>id));send(q,to,col,rgb,.05);await wait(.2+.03*q.length)}};
+// The Lodestone's extra step, as the balance is read off the dial
+const balancePays=()=>{if(still)return;if(own('lode')){from('lode',onDial(ctx.target(S().b)),'160,190,255');label(stand('lode').mid,'+1','cl','Lodestone',.7)}};
+ctx.on('lire.pay',()=>{if(still)return;const s=S(),e=document.querySelector('#lire');if(!e||e.classList.contains('bypile'))return;/* the coins show it themselves */const to=k.mid(e);if(own('purse')&&!s.res.d){from('purse',to,'222,232,238');label(stand('purse').mid,'+2 lire','no','Purse',.9)}
+  if(own('penny')&&s.res.near){const l=ofSuit(3);if(l.length){const q=stand('penny');send(l,q?q.mid:to,TINT.p,HOT.p);wait(.25).then(()=>from('penny',to,'222,232,238'));if(q)label(q.mid,`+${l.length} ${l.length>1?'lire':'lira'}`,'no','Lucky Penny',.9)}}});
+
+// ---- Clients with a rule, and trinkets that start with a client ----
+const me=()=>{const[x,y,s,z]=lay().client;return ctx.toScreen(x,y-.5*s,z)},is=n=>ruleOf(S())===RULES[n],mark=(v,c=BAD)=>{const p=dial(v);k.rings.add(p.x,p.y,p.z+.3,.5,c,.8);k.burst(v3(p.x,p.y,p.z+.3),10,c,{speed:1.6,up:.4,life:.6,size:.04})};
+const shown=(small='')=>{const g=ctx.target(S().b);k.gemHit(1);glowAt(dial(g),k.GOLD,24);under(onDial(g),'The target','no',small,1)};
+ctx.on('client.in',({cl})=>{if(still)return;const s=S();wait(1.7).then(()=>{if(S()!==s||s.cl!==cl||s.ph!=='play'||s.sp.length)return;const c=me(),toHand=(from_,rgb)=>s.hand.forEach((id,n)=>wait(n*.05).then(()=>{const p=over(id);if(p)k.ui.comet(from_,p,.26,rgb)}));
+  if(ruleOf(s).t){k.emit('effect.rule',{who:s.who});k.jolt(ctx.client(),{vy:1.6,wz:.8})}
+  if(is('landlord')){const p=k.overFrame(2);k.ui.comet(c,p,.28,'255,90,60');wait(.28).then(()=>{k.nudge(2);label(p,'Does nothing','no','',1.2)})}
+  else if(is('singer')){toHand(c,'255,150,150')}
+  else if(is('sailor')){sweep(0,-RULES.sailor.n,[.35,.6,1],.4);label([onDial(0)[0],onDial(0)[1]+34],`Tide: ${RULES.sailor.n} to the dark`,'no','',1.2)}
+  else if(is('mother'))for(const v of[-1,1]){const p=onDial(v*RULES.mother.n);k.ui.comet(c,p,.28,'255,90,60');wait(.28).then(()=>{mark(v*RULES.mother.n);under(p,'Not here','no','',1.2)})}
+  else if(is('twin')){const v=-RULES.twin.n*Math.sign(s.goal),p=onDial(v);k.ui.comet(c,p,.28,'255,210,130');wait(.28).then(()=>{mark(v,k.GOLD);under(p,'First here','no','',1.3)})}
+  else if(is('judge')&&!veiled())for(const v of[-2,2])if(Math.abs(s.goal+v)<=15){const p=onDial(s.goal+v);k.ui.comet(c,p,.28,'255,90,60');wait(.28).then(()=>{mark(s.goal+v);if(v>0)under(p,'2 off: nothing','no','',1.2)})}
+  if(own('bell')&&cl===3){const q=from('bell',c);if(q)label(q.mid,'4th client','no','Brass Bell',1.1)}
+  if(own('key')){const m=s.hand.find(id=>s.all[id].m),p=m&&over(m);if(p){from('key',p);wait(.26).then(()=>k.ringed(held.get(m),k.GOLD,1))}}
+  if(own('candle')&&!(own('bell')&&cl===3)){const q=from('candle',over(s.hand[s.hand.length>>1])||c);if(q)label(q.mid,'Hand of 3','no','',1)}})});
+let far=false,met=false,wasHidden=false;ctx.on('client.in',()=>{far=met=false;wasHidden=own('blind')||is('widow')});
+// After a card: the tide, a line crossed, a target that comes into sight
+const after=()=>{if(still)return;const s=S(),p=s.path,c=me();
+  if(is('sailor')&&s.sp.length){const b=s.b,n=RULES.sailor.n;wait(.4).then(()=>{k.emit('effect.tide',{});k.ui.comet(c,onDial(Math.min(15,b+n)),.2,'110,160,255');sweep(Math.min(15,b+n),b,[.35,.6,1],.35);under(onDial(b),`${n} to the dark`,'no','Tide',.8)})}
+  const crossed=n=>p.find(v=>Math.abs(v)>=n);
+  if(is('mother')&&!far&&crossed(RULES.mother.n)!==undefined){far=true;const v=crossed(RULES.mother.n);wait(.35).then(()=>{k.emit('effect.broke',{who:s.who});mark(v);k.kick(.3);k.ui.comet(onDial(v),c,.26,'255,80,50');wait(.26).then(()=>{for(let n=0;n<3;n++)k.jolt(ctx.client(),{wz:n%2?-1.3:1.8});label(c,'Nothing pays','no',`Reached ${RULES.mother.n}`,1.3)})})}
+  if(is('twin')&&!met&&RULES.twin.met(s)){met=true;wait(.35).then(()=>{const v=-RULES.twin.n*Math.sign(s.goal);mark(v,k.GOLD);k.ui.comet(onDial(v),c,.26,'255,210,130');k.emit('effect.met',{who:s.who});label(c,'Now it pays','no','',1.2)})}
+  const n=is('widow')?RULES.widow.n:0,h=s.ph==='play'&&(s.sp.length<n||own('blind')&&s.sp.length<4);if(wasHidden&&!h){wait(.3).then(()=>{if(n&&n===s.sp.length)k.ui.comet(c,onDial(ctx.target(s.b)),.24,'255,210,130');else if(own('blind'))from('blind',onDial(ctx.target(s.b)));k.emit('effect.unveil',{});wait(.24).then(()=>shown())})}wasHidden=h};
+// In the count: why a client's rule stops all pay
+const rulePays=async()=>{if(still)return;const c=me(),s=S(),v=is('mother')?s.path.find(v=>Math.abs(v)>=RULES.mother.n):is('judge')?s.b:is('twin')?-RULES.twin.n*Math.sign(s.goal):null;if(v==null)return;mark(v);k.ui.comet(onDial(v),c,.24,'255,80,50');under(onDial(v),is('mother')?`Reached ${Math.abs(v)}`:is('judge')?'2 off':'Never reached','no','',1);await wait(.24)};
+// A frame that does nothing for this client stays dim
+const idle=id=>S().ph==='play'&&is('landlord')&&S().slots[2]===id;
+return{copy,reap,slash,why,hung,landed:(f,o,i)=>{landed(f,o,i);if(!still){helped(f,i);after()}},because,courtPays,trinketPays,balancePays,rulePays,idle}};

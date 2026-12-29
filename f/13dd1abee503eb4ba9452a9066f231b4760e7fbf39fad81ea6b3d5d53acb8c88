@@ -1,0 +1,62 @@
+// Your lire as silver coins, in a pile on the table and, in the shop, on the counter. A client's coins fly out of the mirror one by one, and what you spend flies to what you buy.
+// The number beside the pile is the game's own #lire button. It counts with the coins, and opens the note on how lire are earned.
+// Tells: coin.land {n: which of its payment, from 0, of: how many, x,y,z, hard: 1, or less for the second bounce} and coin.go {n, of} as one leaves.
+import {COST,PAY,TR} from '../rules.js';
+const R=.235,TH=.066,MOST=60,GAP=.13,$=q=>document.querySelector(q);
+export default async ctx=>{ctx.coins=true;// the sounds then wait for coin.land and coin.go
+  const{T,scene,on,emit,room,stage}=ctx,still=ctx.still,S=()=>ctx.state();
+  // ---- One coin: a milled rim, a sunk field and a sun of eight rays, on both sides ----
+  const shape=()=>{const P=[],N=[],I=[],v=(p,n)=>(P.push(...p),N.push(...n),P.length/3-1),K=28,r=[[0,.022],[R*.8,.022],[R*.83,TH/2],[R*.97,TH/2],[R,TH/2-.007]],prof=[...r,...r.slice().reverse().map(([a,b])=>[a,-b])];
+    for(let j=0;j<prof.length-1;j++){const[a,b]=prof[j],[c,d]=prof[j+1],L=Math.hypot(c-a,d-b),nr=-(d-b)/L,ny=(c-a)/L,at=P.length/3;for(let i=0;i<=K;i++){const t=i/K*Math.PI*2,x=Math.cos(t),z=Math.sin(t);v([a*x,b,a*z],[nr*x,ny,nr*z]);v([c*x,d,c*z],[nr*x,ny,nr*z])}for(let i=0;i<K;i++){const q=at+i*2;I.push(q,q+2,q+1,q+1,q+2,q+3)}}
+    for(const s of[1,-1])for(let i=0;i<9;i++){const t=i*Math.PI/4,hub=i===8,c=Math.cos(t),z=Math.sin(t),a=hub?0:.3*R,b=.7*R,w=.09*R,y=s*.022,h=s*.034,pts=hub?[0,1,2,3,4,5,6,7].map(q=>[Math.cos(q*Math.PI/4)*R*.22,y,Math.sin(q*Math.PI/4)*R*.22]):[[a*c-w*z,y,a*z+w*c],[b*c,y,b*z],[a*c+w*z,y,a*z-w*c]],top=hub?[0,h,0]:[(a+(b-a)*.25)*c,h,(a+(b-a)*.25)*z];
+      for(let q=0;q<pts.length;q++){let A=pts[q],B=pts[(q+1)%pts.length];const u=[B[0]-A[0],B[1]-A[1],B[2]-A[2]],e=[top[0]-A[0],top[1]-A[1],top[2]-A[2]];let n=[u[1]*e[2]-u[2]*e[1],u[2]*e[0]-u[0]*e[2],u[0]*e[1]-u[1]*e[0]];const l=Math.hypot(...n);n=n.map(f=>f/l);if(n[1]*s<0){n=n.map(f=>-f);[A,B]=[B,A]}I.push(v(A,n),v(B,n),v(top,n))}}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(P),3));g.setAttribute('normal',new T.BufferAttribute(new Float32Array(N),3));g.setAttribute('uv',new T.BufferAttribute(new Float32Array(P.length/3*2),2));g.setIndex(I);return g};
+  const geo=shape(),mat=new T.MeshStandardMaterial({color:'#dfe3e8',metalness:.78,roughness:.33,envMapIntensity:1.7});
+  // ---- Where each coin of the pile lies: every new one takes the lowest place near the middle ----
+  const rest=[];{let s=11;const f=()=>(s=s*16807%2147483647)/2147483647;
+    for(let i=0;i<MOST;i++){let best=null;for(let q=0;q<26;q++){const a=f()*6.283,d=Math.sqrt(f())*(.2+.36*Math.sqrt(i/MOST)),x=Math.cos(a)*d*1.25,z=Math.sin(a)*d*.8;let y=0,px=0,pz=0;for(const o of rest){const e=Math.hypot(o.x-x,o.z-z);if(e<R*1.55&&o.y+TH>y){y=o.y+TH;px=o.x-x;pz=o.z-z}}const c=y*2.1+d*.55+(y&&Math.hypot(px,pz)>R*.9?.4:0);if(!best||c<best.c)best={x,y,z,px,pz,c}}
+      const lean=best.y?.75:.0,lay=i%5===3;rest.push({x:best.x,y:best.y+(lay?.03:0),z:best.z,rx:(best.pz*-lean)+(f()-.5)*.16+(lay?.42:0),ry:f()*6.28,rz:(best.px*lean)+(f()-.5)*.16})}}
+  const coins=[],root=new T.Group();scene.add(root);
+  // A place on the table or the counter. s: size, up: the number stands over the pile, else under it
+  const SPOT={wide:[4.28,-2.05,1.55,1],tall:[3.12,-3.0,2.5,.82]};
+  const inShop=()=>S()?.ph==='shop'&&room.place==='shop';
+  const spot=()=>{const tall=ctx.layout().table<-2.5;if(inShop()){const q=room.spots?.();if(q){if(tall){const[a,b]=[q.own[1],q.own[2]];return[b[0]+(b[0]-a[0])*.72,b[1],b[2],.72]}return[(q.brazier[0]+q.bell[0])/2,q.brazier[1],q.brazier[2]+.15,.95]}}return SPOT[tall?'tall':'wide']};
+  const top=()=>rest[Math.max(0,Math.min(MOST,coins.filter(c=>!c.fly).length)-1)]?.y||0;
+  // ---- Coins in the air ----
+  let have=0,seen=null,was=null,here='',dest=null,shown='';const queue=[];
+  const add=i=>{const o=new T.Mesh(geo,mat);o.castShadow=true;o.receiveShadow=false;root.add(o);const c={o,i,hop:0};coins.push(c);return c};
+  const lie=c=>{const r=rest[Math.min(c.i,MOST-1)];c.o.position.set(r.x,r.y+TH/2+.045*Math.sin(Math.min(1,c.hop)*Math.PI),r.z);c.o.rotation.set(r.rx,r.ry,r.rz)};
+  const snap=()=>{queue.length=0;for(const c of coins)root.remove(c.o);coins.length=0;have=S()?.lire||0;for(let i=0;i<Math.min(have,MOST);i++)lie(add(i))};
+  const local=p=>[(p[0]-root.position.x)/root.scale.x,(p[1]-root.position.y)/root.scale.x,(p[2]-root.position.z)/root.scale.x];
+  const label=(p,t)=>{if(still)return;const e=document.createElement('p'),[x,y]=ctx.toScreen(...p);e.className='coinsay';e.innerHTML=t;e.style.left=x+'px';e.style.top=y+'px';stage.append(e);const w=stage.clientWidth,b=e.offsetWidth/2;e.style.left=Math.max(b+6,Math.min(w-b-6,x))+'px';setTimeout(()=>e.remove(),2100)};
+  // n coins from place p, for the reason given
+  const pay=(n,p,why,wait)=>{for(let i=0;i<n;i++)queue.push({t:wait+i*GAP,p,i,of:n,why:i?'':why});return wait+n*GAP+.12};
+  const mirror=()=>{const c=ctx.client?.();if(!c)return[0,0,2];return[c.position.x,c.position.y-.2,c.position.z+.5]};
+  on('lire.pay',()=>{const s=S(),r=s.res;if(!r||seen===r)return;seen=r;const all=r.pay+(r.night||0);if(still||have+all!==s.lire)return snap();
+    const base=Math.min(COST.most,r.near),purse=!r.d&&s.tr.includes('purse')?PAY.purse:0,penny=r.pay-base-purse,from=k=>{const q=ctx.trinket(k);return q?[q.x,q.y+.4*q.s,q.z+.3]:mirror()},em=n=>`+${n}`;let t=.3;
+    if(base)t=pay(base,mirror(),`${r.d?r.d+' off':'Dead on'} <em class="li">${em(base)}</em>`,t);if(purse)t=pay(purse,from('purse'),`${TR.purse.n} <em class="li">${em(purse)}</em>`,t);if(penny>0)t=pay(penny,from('penny'),`${TR.penny.n} <em class="li">${em(penny)}</em>`,t);if(r.night)pay(r.night,mirror(),`Night won <em class="li">${em(r.night)}</em>`,t+.15)});
+  // What is bought or sold, and where it stands
+  const at=q=>q&&[q[0],q[1]+(q[3]||1)*.4,q[2]+.2],W=()=>room.spots?.()||{};
+  on('shop.buy',d=>{dest=at((d.kind==='tr'?W().sale:W().cards)?.[d.i])});on('shop.roll',()=>{dest=at(W().bell)});on('shop.cut',()=>{dest=at(W().brazier)});on('shop.sell',()=>{dest=at(W().own?.[1])});
+  const thump=()=>{const e=$('#lire');e.classList.remove('thump');void e.offsetWidth;e.classList.add('thump')};
+  const land=(c,q)=>{c.fly=null;for(const o of coins)if(o!==c&&!o.fly)o.hop=Math.max(o.hop,1-.12*Math.abs(o.i-c.i));const p=new T.Vector3();c.o.getWorldPosition(p);emit('coin.land',{n:q.i,of:q.of,x:p.x,y:p.y,z:p.z,hard:1});if(room.place!=='shop')thump()};
+  const update=dt=>{const s=S();if(!s)return;dt=Math.min(dt,.05);const[x,y,z,k]=spot(),place=inShop()?'shop':'table';root.position.set(x,y,z);root.scale.setScalar(k);root.visible=true;/* what lies on the table stays there */
+    if(s!==was){was=s;seen=s.res;snap()}if(place!==here){here=place;if(have!==s.lire&&!queue.length)snap()}
+    // A client's pay is in the rules before it is told: it waits for lire.pay
+    const wait=s.res&&seen!==s.res&&['after','won','lost'].includes(s.ph)?(s.res.pay||0)+(s.res.night||0):0,want=s.lire-wait;
+    if(!queue.length){if(want>have&&!coins.some(c=>c.fly)){if(still||!dest)snap();else{const n=want-have;pay(n,dest,'',0)}dest=null}
+      else if(want<have){const n=have-want;have=want;if(still||!dest)snap();else{const l=coins.filter(c=>!c.out).slice(-n).reverse(),to=dest;l.forEach((c,i)=>{c.out=1;c.fly={t:-i*.07,d:.44,a:null,b:to,out:1,i,of:l.length}});}dest=null}}
+    for(let i=queue.length;i--;){const q=queue[i];q.t-=dt;if(q.t>0)continue;queue.splice(i,1);const n=have++,c=n<MOST?add(n):{o:new T.Mesh(geo,mat),i:MOST-1,hop:0,spare:1};if(c.spare){root.add(c.o);coins.push(c)}if(q.why)label([q.p[0],q.p[1]+.9,q.p[2]],q.why);c.fly={t:0,d:.5+.05*Math.sin(n*7),a:local(q.p),q,sx:9+3*Math.sin(n*3),sz:7*Math.cos(n*5)};c.o.position.set(...c.fly.a)}
+    for(let i=coins.length;i--;){const c=coins[i],f=c.fly;if(!f){if(c.hop>0){c.hop=Math.max(0,c.hop-dt*6)}lie(c);continue}
+      f.t+=dt;if(f.t<0){lie(c);continue}const u=Math.min(1,f.t/f.d),r=rest[Math.min(c.i,MOST-1)];
+      if(f.out){if(!f.a){f.a=[c.o.position.x,c.o.position.y,c.o.position.z];f.b=local(f.b);emit('coin.go',{n:f.i,of:f.of})}const h=1.1;c.o.position.set(f.a[0]+(f.b[0]-f.a[0])*u,f.a[1]+(f.b[1]-f.a[1])*u+h*4*u*(1-u),f.a[2]+(f.b[2]-f.a[2])*u+.5*Math.sin(u*Math.PI));c.o.rotation.x+=dt*13;c.o.rotation.z+=dt*5;c.o.scale.setScalar(u>.8?Math.max(.01,1-(u-.8)*4.6):1);if(u>=1){root.remove(c.o);coins.splice(i,1)}continue}
+      // up out of the mirror, then down hard, one small second bounce
+      if(!f.hit){const e=u*u*.35+u*.65,h=.75;c.o.position.set(f.a[0]+(r.x-f.a[0])*e,f.a[1]+(r.y+TH/2-f.a[1])*u+h*4*u*(1-u),f.a[2]+(r.z-f.a[2])*e);c.o.rotation.set(r.rx+f.sx*(1-u),r.ry,r.rz+f.sz*(1-u));if(u>=1){f.hit=1;f.t=0;f.d=.17;const q=f.q;land(c,q);if(c.spare){root.remove(c.o);coins.splice(i,1);continue}c.fly=f}}
+      else{c.o.position.set(r.x,r.y+TH/2+.13*4*u*(1-u),r.z);c.o.rotation.set(r.rx+.35*Math.sin(u*Math.PI),r.ry,r.rz+.25*Math.sin(u*Math.PI));if(u>=1){c.fly=null;emit('coin.land',{n:f.q.i,of:f.q.of,x,y,z,hard:.3})}}}
+    number()};
+  // ---- The number ----
+  {const q=document.createElement('style');q.textContent=`#lire.bypile{position:absolute;left:0;top:0;z-index:2;padding:.1em .4em;min-height:0;text-align:center;white-space:nowrap;pointer-events:auto}#lire.bypile::after{content:'';position:absolute;inset:-.5em -.6em -2.2em}#lire[hidden]{display:none}.tall #lire.bypile{margin:0;font-size:1em}.tall:has(#panel.jlive:not([hidden])) #lire.bypile,.tall #lire.bypile:has(~#panel.jlive:not([hidden])){visibility:hidden}.tall:has(#panel:not([hidden]) .jdone) #lire.bypile,.tall #lire.bypile:has(~#panel:not([hidden]) .jdone){margin-top:1.75em}.tall:has(#panel:not([hidden]) .jdone) #lire.bypile::after,.tall #lire.bypile:has(~#panel:not([hidden]) .jdone)::after{top:-4.1em}.tall #lire.bypile::after{inset:-2.4em -.6em -.4em}#lire.thump em{animation:thump .22s}@keyframes thump{35%{scale:1.22}}.coinsay{position:absolute;margin:0;z-index:3;translate:-50% -100%;white-space:nowrap;font-size:1.25em;line-height:1.1;pointer-events:none;text-shadow:var(--dark,0 0 4px #000);animation:coinsay 2.1s both}@keyframes coinsay{0%{opacity:0;transform:translateY(.6em)}12%,75%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-.5em)}}`;document.head.append(q)}
+  const el=$('#lire');stage.append(el);el.classList.add('bypile');
+  const number=()=>{const s=S(),on=!$('#hud').hidden&&!inShop();el.hidden=!on;if(!on)return;const flying=coins.filter(c=>c.fly&&!c.fly.hit&&!c.fly.out).length,n=have-flying,w0=`${n} ${n===1?'lira':'lire'}`,few=stage.classList.contains('tall'),t=few?`<em class="li" aria-label="${w0}">${n}</em>`:ctx.lire(n);if(t!==shown||el.textContent!==(few?`${n}`:w0)){shown=t;el.innerHTML=t}
+    const tall=stage.classList.contains('tall'),[x,y,z,k]=spot(),h=(top()+TH)*k,[a,b]=ctx.toScreen(x,tall?y:y+h+.12,tall?z+.35:z),w=el.offsetWidth/2;el.style.transform=`translate(${Math.round(Math.min(stage.clientWidth-w-4,a))}px,${Math.round(b)}px) translate(-50%,${tall?'0':'-100%'})`};
+  return{update,camera:number,get have(){return have},snap}};

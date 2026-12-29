@@ -1,0 +1,18 @@
+// The game words that the effect lines use, checked against rules.js. t is the meaning, s the same in a few words for the notes. as lists every form the lines use, longest first, so a page can find and mark them.
+// mark 1: a new player can't guess it, so mark it in the text. mark 0: explain it if asked, but marking it everywhere would only add noise.
+export const WORDS={
+'face card':{mark:1,s:'a Page, Knight, Queen or King',as:['face cards','face card'],t:'A Page, Knight, Queen or King. It has an effect instead of a number.'},
+Major:{mark:1,s:'a card with no suit, like Death or the Sun',as:['Majors','Major'],t:'A card with a big power and no suit, such as Death or the Sun. There are 22. Laid in a reading, it turns over the top number or face card of your deck beneath it, and that card counts as laid too.'},
+streak:{mark:1,s:'numbers of one side, one after another',as:['streaks','streak'],t:'Numbers of one side, one after another. They pay ×1, ×2, ×3, ×4, ×5 points. Majors and face cards in between do not break it.'},
+'dead on':{mark:1,s:'exactly on the target',as:['dead on'],t:'The scales finish exactly on the target.'},
+balance:{mark:1,s:'multiplies your points',as:['balance'],t:'How near the target you finish: 3 for dead on, 2 for 1 off, 1 for 2 off. Further off, the reading scores 0, whatever your cards add.'},
+frame:{mark:1,s:'keeps a card working all run',as:['frames','frame'],t:'One of three places to hang a card, from your hand or as you get it. It works in every reading, but it never moves the scales: a number there just gives its points. Take it down and it goes to your hand, and back in your deck if you do not use it.'},
+destroy:{mark:1,s:'gone from your deck this run',as:['destroyed','Destroys','destroys','destroy'],t:'The card leaves your deck for the rest of the run. Majors are never destroyed. Nothing more is destroyed once your deck is down to 7 numbers and face cards, not counting hung ones.'},
+lira:{mark:1,s:'money for the shop',as:['lire','lira'],t:'Money for the shop. A client pays 3 lire for dead on, 2 for 1 off, 1 for 2 off, and a night won pays 4 more.'},
+points:{mark:0,as:['points','point'],t:'Every step your cards move the scales is 1 point. A number in a frame gives its points without moving them. Streaks multiply them, and other cards add more.'},
+score:{mark:0,as:['scores','score','Score'],t:'Your points times your balance, then times any ×2, ×3 or more from cards and trinkets.'},
+number:{mark:0,as:['Numbers','numbers','number'],t:'A card that moves the scales by the number on it, to the light or to the dark.'},
+suit:{mark:0,as:['suits','suit'],t:'Wands, Cups, Swords or Coins. Face cards have one too, and Majors have none.'},
+target:{mark:0,as:['target'],t:'The place on the scales, under the red gem, where the client wants you to finish.'},
+reading:{mark:0,as:['reading'],t:'The five cards you lay for one client.'},
+run:{mark:0,as:['this run'],t:'One whole game: five nights. Your deck, frames and trinkets last until it ends.'}};

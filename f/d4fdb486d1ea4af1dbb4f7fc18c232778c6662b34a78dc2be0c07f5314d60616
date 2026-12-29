@@ -1,0 +1,16 @@
+// Where a card from the shop goes: your deck and your three frames, held out below the counter while you choose. Nothing else is covered.
+//   makePlaces({state,art,name,emit}) -> {open({c, run(k)}), close(), on(), over(x,y), hot(k), done(k), deckAt()}
+//   run(k): the place that was clicked, k = 0 to 2 for a frame or -1 for the deck. over: which place is under a point of the stage, or null. deckAt: middle and height of the deck there
+import {canPut} from './rules.js';
+const $=q=>document.querySelector(q);
+export const makePlaces=({state,art,name,emit})=>{const box=$('#place');let q=null,t=0;const back='<img src="art/back.webp" alt="">';
+  const draw=()=>{const S=state();box.innerHTML=`<button class="pack" data-k="-1" aria-label="Put it in your deck"><span class="pile2">${back}${back}${back}</span><b>Deck</b></button>${S.slots.map((id,k)=>{const o=S.all[id];return`<button class="hang" data-k="${k}"${q&&!canPut(S,q.c,k)?' disabled':''} aria-label="Hang it in frame ${k+1}${o?`, ${name(o)} goes back into your deck`:''}"><span class="fr">${o?`<img src="art/${art(o)}.webp" alt="">`:''}</span><b>${o?'Swap':'Hang'}</b></button>`}).join('')}`};
+  const close=()=>{clearTimeout(t);if(box.hidden)return;box.hidden=true;box.innerHTML='';q=null;$('#stage').classList.remove('placing')};
+  const on=()=>!box.hidden&&!!q,at=b=>{const r=b.getBoundingClientRect(),s=$('#stage').getBoundingClientRect();return[r.left-s.left,r.top-s.top,r.right-s.left,r.bottom-s.top]};
+  box.onclick=e=>{const b=e.target.closest('button');if(!b||!q)return;e.stopPropagation();q.run(+b.dataset.k)};
+  return{open(o){clearTimeout(t);const was=on();q=o;box.hidden=false;$('#stage').classList.add('placing');draw();if(!was)emit('place.open',{c:o.c})},close,on,
+    over:(x,y)=>{if(!on())return null;for(const b of box.querySelectorAll('button:not(:disabled)')){const[l,u,r,d]=at(b);if(x>l-5&&x<r+5&&y>u-34&&y<d+34)return+b.dataset.k}return null},
+    hot:k=>{for(const b of box.querySelectorAll('button'))b.classList.toggle('hot',+b.dataset.k===k)},
+    // The choice is made: the places stay a moment, so the card is seen in its new one
+    done(){if(box.hidden)return;q=null;draw();box.classList.add('shut');clearTimeout(t);t=setTimeout(()=>{box.classList.remove('shut');close()},900)},
+    deckAt:()=>{const b=box.querySelector('.pile2');if(!b)return null;const[l,u,r,d]=at(b);return[(l+r)/2,(u+d)/2,d-u]}}};
