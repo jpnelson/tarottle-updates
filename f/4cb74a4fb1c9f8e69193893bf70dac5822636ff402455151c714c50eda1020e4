@@ -1,0 +1,73 @@
+// The shop between nights, and the shelf on the wall where your trinkets stand. The words are page elements; the things for sale are real objects put where the page leaves a hole for them.
+import * as T from 'three';
+import {act,canBuy,canCut,canFlip,canRedraw,canStop,ending,hidden,off,per,quota,sellFor,spots,tally,HOLD,M,C,TR} from './rules.js';
+import {SHORT,TRINKET} from './labels.js';import {trinkets} from './trinkets.js';
+const $=s=>document.querySelector(s);
+export const lire=n=>`<em class="li">${n} ${n===1?'lira':'lire'}</em>`,NUMBER=['no','one','two','three','four','five'];
+export const makeShop=g=>{// g: what main.js lends, see the call there
+  const tr=trinkets(g.w),pool={},of=k=>pool[k]??=(o=>{o.visible=false;g.scene.add(o);return o})(tr.make(k)),GAP=1.05,Z=6;
+  const wall=tr.shelf(HOLD,GAP),sale=tr.shelf(3,1.3),mine=tr.shelf(HOLD,1.3);g.scene.add(wall,sale,mine);
+  const S=()=>g.state(),box=$('#shop'),deck=$('#deck');let say='',pickd=0,chosen=0,broke=0;
+  // What stands on your shelf. One that shattered stays until the score has been told.
+  const shown=()=>{const s=S(),l=[...(s.tr||[])];if(broke)l.splice(Math.min(broke.i,l.length),0,broke.k);return l};
+  // ---- The page of the shop ----
+  const cap=q=>{const[k,a,b]=q;return`<span class="k-${k}">${a}</span> <small>${b}</small>`};
+  const line=k=>`<b>${TR[k].n}.</b> ${g.mark(TR[k].t)}`;
+  const draw=()=>{const s=S(),on=g.started()&&s.ph==='shop'&&!!s.shop;box.hidden=!on;$('#stage').classList.toggle('shopping',on);if(!on){deck.hidden=true;say='';pickd=0;return}
+    const p=s.shop,ware=(kind,i,name,q,cost)=>`<button class="ware${canBuy(s,kind,i)?'':' dear'}" data-buy="${kind}:${i}"><i class="hole"></i>${name?`<b>${name}</b>`:''}<span class="fx">${cap(q)}</span><span class="cost">${lire(cost)}</span></button>`,gone='<div class="ware sold"><i class="hole"></i><span class="fx"><small>Sold</small></span></div>';
+    box.innerHTML=`<div class="head"><h2>The shop</h2><p>You have <b>${lire(s.lire)}</b></p></div>
+<div class="wares"><div class="row things">${p.tr.map((k,i)=>k?ware('tr',i,TR[k].n,TRINKET[k],TR[k].cost):gone).join('')}</div><div class="row cards">${p.cards.map((x,i)=>x?ware('cards',i,'',SHORT[x.c.m||x.c.e],x.cost):gone).join('')}</div></div>
+<div class="foot"><div class="row own" aria-label="Your trinkets">${[...Array(HOLD)].map((_,i)=>{const k=s.tr[i];return k?`<button class="ware${pickd===k?' on':''}" data-own="${k}"><i class="hole"></i><b>${TR[k].n}</b></button>`:'<div class="ware none"><i class="hole"></i><small>Empty</small></div>'}).join('')}</div>
+<div class="deeds"><p class="say" aria-live="polite">${pickd&&s.tr.includes(pickd)?line(pickd):say||`Night ${s.nt+2} needs a score of ${quota(s,s.nt+1)} from ${NUMBER[per(s)]} clients.`}</p>
+<div class="acts">${pickd&&s.tr.includes(pickd)?`<button data-sell="${pickd}">Sell for ${lire(sellFor(pickd))}</button><button data-do="keep">Keep it</button>`:`<button data-do="cut"${p.cut?'':' disabled'}>${p.cut?`Remove a card, ${lire(p.cut)}`:'Card removed'}</button><button data-do="roll">New stock, ${lire(p.roll)}</button>`}<button class="main" data-do="leave">Start night ${s.nt+2}</button></div></div></div>`;
+    if(!deck.hidden)drawDeck()};
+  const drawDeck=()=>{const s=S(),l=s.deck.filter(id=>!s.all[id].m).sort((a,b)=>(s.all[a].w||99)-(s.all[b].w||99));
+    deck.innerHTML=`<div class="head"><h2>Remove a card</h2><p>It leaves your deck for good. Majors can’t be removed.</p></div><div class="all">${l.map(id=>`<button data-card="${id}" class="${chosen===id?'on':''}" aria-pressed="${chosen===id}"><img src="art/${g.art(s.all[id])}.webp" alt="${g.name(s.all[id])}">${s.slots.includes(id)?'<small>Hung</small>':''}</button>`).join('')}</div><div class="acts"><button data-do="back">Keep them all</button>${chosen?`<button class="main" data-do="burn">Remove ${g.sym(g.name(s.all[chosen]))} for ${lire(s.shop.cut)}</button>`:''}</div>`};
+  const tell=t=>{say=t;pickd=0;g.sync()},done=()=>{g.save();g.sync()},short=n=>`You need ${lire(n)} more.`;
+  const buy=(kind,i)=>{const s=S(),x=s.shop[kind][i];if(!x)return;const cost=kind==='tr'?TR[x].cost:x.cost;
+    if(kind==='tr'&&s.tr.length>=HOLD)return tell('Your shelf is full. Tap one of yours to sell it.');if(!canBuy(s,kind,i))return tell(short(cost-s.lire));
+    act.buy(s,kind,i);say=kind==='tr'?line(x):`${g.name(x.c)} will be in your next hand.`;pickd=0;if(kind==='tr'){const o=of(x);o.userData.hop=1}g.emit('shop.buy',{kind,key:kind==='tr'?x:null,c:x.c||null,cost,i});done()};
+  box.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,s=S();
+    if(d.buy){const[k,i]=d.buy.split(':');buy(k,+i)}else if(d.own){pickd=pickd===d.own?0:d.own;g.sync();if(pickd&&!e.detail)box.querySelector('[data-sell]')?.focus({preventScroll:true})}
+    else if(d.do==='keep'){pickd=0;g.sync()}
+    else if(d.sell){act.sell(s,d.sell);pickd=0;over=null;say=`Sold the ${TR[d.sell].n}.`;g.emit('shop.sell',{key:d.sell});done()}
+    else if(d.do==='roll'){if(s.lire<s.shop.roll)return tell(short(s.shop.roll-s.lire));act.roll(s);say='';pickd=0;g.emit('shop.roll',{});done()}
+    else if(d.do==='cut'){if(s.lire<s.shop.cut)return tell(short(s.shop.cut-s.lire));if(!s.deck.some(id=>canCut(s,id)))return tell('Your deck is too small to lose a card.');chosen=0;deck.hidden=false;drawDeck();deck.querySelector('button')?.focus({preventScroll:true})}
+    else if(d.do==='leave')g.leave()});
+  // pointing at a thing says in full what it does
+  box.addEventListener('pointerover',e=>{if(e.pointerType==='touch'||pickd)return;const b=e.target.closest('[data-buy]'),p=box.querySelector('.say');if(!b||!p)return;const[k,i]=b.dataset.buy.split(':'),x=S().shop?.[k][i];if(!x)return;p.innerHTML=k==='tr'?line(x):`<b>${g.sym(g.name(x.c))}.</b> ${g.mark(x.c.m?M[x.c.m].t:C[x.c.e].t)}`});
+  deck.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,s=S();if(d.card){const id=+d.card;chosen=chosen===id||!canCut(s,id)?0:id;const y=deck.scrollTop;drawDeck();deck.scrollTop=y}
+    else if(d.do==='back')deck.hidden=true;else if(d.do==='burn'){const c=s.all[chosen];act.cut(s,chosen);deck.hidden=true;say=`The ${g.name(c)} is gone for good.`;chosen=0;g.emit('shop.cut',{c});done()}});
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&!deck.hidden){deck.hidden=true;e.stopImmediatePropagation()}},true);
+  // ---- Where things stand ----
+  // The middle of a hole in the page, as a place at depth Z, and how many units one pixel is there
+  const at=el=>{const q=el.getBoundingClientRect(),o=$('#stage').getBoundingClientRect(),foot=g.plane(q.left-o.left+q.width/2,q.bottom-o.top,Z),top=g.plane(q.left-o.left+q.width/2,q.top-o.top,Z);return{x:foot[0],y:foot[1],h:top[1]-foot[1]}};
+  let spotsOn={sale:[],mine:[],cards:[]};
+  const measure=()=>{if(box.hidden)return;const f=q=>[...box.querySelectorAll(q+' .hole')].map(at);spotsOn={sale:f('.things'),mine:f('.own'),cards:f('.cards')}};
+  const cards=()=>S().shop.cards.map((x,i)=>{const q=spotsOn.cards[i];return x&&q&&{c:x.c,at:[q.x,q.y+q.h/2,Z,q.h/2.11],i}}).filter(Boolean);
+  const goal=new T.Vector3();
+  const board=(b,l)=>{b.visible=l.length>1;if(!b.visible)return 1;const s=(l[1].x-l[0].x)/1.3;b.scale.setScalar(s);b.position.set(l[(l.length-1)/2].x,l[0].y,Z-.25);return l[0].h/1.12};
+  const step=(dt,now,snap)=>{const s=S(),lay=g.layout().shelf,open=!box.hidden,k=snap?1:1-Math.exp(-dt*9),live=new Set();wall.position.set(lay[0],lay[1],lay[2]);wall.scale.setScalar(lay[3]);
+    const set=(key,x,y,z,sc,ready)=>{const o=of(key),u=o.userData;live.add(key);if(!o.visible){o.visible=true;o.position.set(x,y-(snap?0:.5),z+(snap?0:1.5));o.scale.setScalar(sc*(snap?1:.6))}goal.set(x,y,z);o.position.lerp(goal,k);o.scale.setScalar(o.scale.x+(sc-o.scale.x)*k);
+      // a hop when it does something, and a small one now and then while it can still be used
+      u.hop=Math.max(0,(u.hop||0)-dt*1.9);const idle=ready&&!g.still?Math.max(0,Math.sin(now*1.7)-.86)/.14:0,j=g.still?0:Math.sin(u.hop*Math.PI);const lift=j*.3+idle*.09;o.position.y+=lift*sc-(u.up||0);u.up=lift*sc;o.rotation.z=j*.16*Math.sin(now*24)+idle*.05*Math.sin(now*20);const tw=over===key||pickd===key?.5:0;u.tw=(u.tw||0)+(tw-(u.tw||0))*k;o.rotation.y=u.tw*Math.sin(now*2.4)};
+    const a=open?board(sale,spotsOn.sale):(sale.visible=false,1),b=open?board(mine,spotsOn.mine):(mine.visible=false,1);
+    if(open)s.shop.tr.forEach((q,i)=>{const p=spotsOn.sale[i];if(q&&p)set(q,p.x,p.y+.03,Z,a)});
+    shown().forEach((q,i)=>{const p=open&&spotsOn.mine[i];p?set(q,p.x,p.y+.03,Z,b):set(q,...place(i),lay[3]*lay[4],ready(q))});
+    for(const q in pool)if(!live.has(q))pool[q].visible=false};
+  const place=i=>{const[x,y,z,s]=g.layout().shelf;return[x+(i-(HOLD-1)/2)*GAP*s,y+.03*s,z]};
+  let over=null;
+  // ---- On the wall ----
+  const ready=k=>{const s=S();return s.ph==='play'&&!g.busy()&&(k==='mirror'?!s.flipped&&s.hand.some(id=>canFlip(s,id)):k==='dice'?canRedraw(s):k==='hourglass'&&canStop(s))};
+  // Which trinket is under a point of the stage
+  const under=(x,y)=>{if(!box.hidden||S().ph==='gain')return null;const l=shown(),[,,,s]=g.layout().shelf;for(let i=0;i<l.length;i++){const[a,b,z]=place(i),[l0,t]=g.scr(a-GAP*s/2,b+1.15*s,z),[r,f]=g.scr(a+GAP*s/2,b-.2*s,z);if(x>l0&&x<r&&y>t-4&&y<f+6)return l[i]}return null};
+  const stopWorth=()=>{const s=S();if(!canStop(s)||hidden(s))return null;const E=ending(s);E.left=spots(s)-s.sp.length;return tally(E,off(E)).p};
+  // The words for a trinket's note, and its button if it has one that works now
+  const note=(k,full)=>{const v=k==='hourglass'?stopWorth():null,s=S(),st=k==='box'?`Now +${2*s.lire} points.`:k==='mirror'&&s.flipped||k==='dice'&&s.redrawn?'Used for this client.':'';
+    return`<b>${TR[k].n}</b><span>${g.mark(TR[k].t)}</span>${st?`<span class="next">${g.mark(st)}</span>`:''}${full&&ready(k)?`<p class="do"></p><button data-use="${k}">${k==='mirror'?'Turn a number':k==='dice'?'Draw a new hand':v==null?'Stop here':`Stop here and score ${v}`}</button>`:''}`};
+  const spot=k=>{const i=shown().indexOf(k);if(i<0)return null;const[x,y,z]=place(i),s=g.layout().shelf[3];return{x,y:y+.5*s,z,foot:g.scr(x,y-.25*s,z),mid:g.scr(x,y+.5*s,z),s}};
+  // Trinkets that act: called by the score, or by the game
+  const act_=(k)=>{if(pool[k])pool[k].userData.hop=1;return spot(k)};
+  return{draw,measure,cards,step,under,note,spot,trigger:act_,ready,look:k=>{over=k},buy,wall,
+    keep:()=>{const s=S();broke=s.broke?{k:s.broke,i:before.indexOf(s.broke)}:0},see:()=>{before=[...(S().tr||[])]},shatter:()=>{if(!broke)return null;const p=spot(broke.k),k=broke.k;broke=0;return p&&{...p,k}},reset:()=>{broke=0;say='';pickd=0}}};
+let before=[];
