@@ -1,0 +1,18 @@
+// The trinkets, the counter bell and the fire bowl. Each is a real model, rendered from the game's own angle into ui/trinkets.webp by trinkets/trinket.py, and stands in the scene as a flat picture with its own shadow.
+// One is about 1 high with its foot at y 0. All share one picture and one material, since the engine draws a limited number of them.
+import * as T from 'three';
+export const ORDER='ball mirror hourglass candle skull blind cat lead bell dice key thread fork box purse lode brazier tinder cup whet penny clover ring'.split(' '),COLS=5,ROWS=5;
+export const trinkets=w=>{
+  const map=new T.TextureLoader().load('ui/trinkets.webp');map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+  const flat=o=>new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false,...o}),seen=flat({}),fire=new T.MeshBasicMaterial({color:'#ff9d2e',toneMapped:false}),core=new T.MeshBasicMaterial({color:'#fff0c0',toneMapped:false});
+  const std=o=>new T.MeshStandardMaterial(o),brass=w.brass,wood=std({color:'#4a2212',roughness:.42,envMapIntensity:.8}),dark=std({color:'#1d0f0a',roughness:.5,envMapIntensity:.7});
+  const M=(g,m,x=0,y=0,z=0)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;return o},B=(a,b,c,m,x,y,z)=>M(new T.BoxGeometry(a,b,c),m,x,y,z);
+  const drop=new T.SphereGeometry(1,16,12),flame=(x,y,s)=>{const g=new T.Group(),o=new T.Mesh(drop,fire),i=new T.Mesh(drop,core);o.scale.set(.036,.1,.02);o.position.y=.075;i.scale.set(.019,.058,.02);i.position.set(0,.05,.03);g.add(o,i);g.position.set(x,y,.03);g.scale.setScalar(s);g.userData.s=s;return g};
+  // One trinket. userData.live: its flames
+  const make=k=>{const g=new T.Group(),i=Math.max(0,ORDER.indexOf(k)),q=new T.PlaneGeometry(1.3,1.3),u=q.attributes.uv,c=i%COLS,r=Math.floor(i/COLS);for(let j=0;j<u.count;j++)u.setXY(j,(c+u.getX(j))/COLS,1-(r+1-u.getY(j))/ROWS);u.needsUpdate=true;q.translate(0,.55,0);
+    const m=new T.Mesh(q,seen);m.renderOrder=2;g.add(m);const live=k==='candle'?[flame(-.065,.965,1)]:[];if(live.length)g.add(...live);g.userData={k,live};return g};
+  const burn=(o,now,still)=>{for(const f of o.userData.live)if(!still){f.scale.set(f.userData.s*(1+.08*Math.sin(now*11)),f.userData.s*(1+.13*Math.sin(now*7.3)+.06*Math.sin(now*17)),1);f.rotation.z=.07*Math.sin(now*3.1)}};
+  // The shelf on the wall of the reading room for n things, gap apart
+  const shelf=(n,gap,deep=.8)=>{const g=new T.Group(),W=n*gap+.24;g.add(B(W,.09,deep,wood,0,-.045,0),B(W+.05,.035,.05,brass,0,-.03,deep/2),B(W-.1,.07,deep-.12,dark,0,-.12,-.03));
+    for(const q of[-1,1]){const s=new T.Shape([[0,0],[.34,0],[.3,-.06],[.12,-.14],[.05,-.34],[0,-.36]].map(p=>new T.Vector2(...p))),b=M(new T.ExtrudeGeometry(s,{depth:.05,bevelEnabled:true,bevelSize:.012,bevelThickness:.012,bevelSegments:3,curveSegments:6}),brass,q*(W/2-.28),-.15,-deep/2);b.rotation.y=-Math.PI/2;g.add(b,M(new T.SphereGeometry(.045,20,14),brass,q*(W/2+.02),-.045,deep/2))}return g};
+  return{make,burn,shelf}};
