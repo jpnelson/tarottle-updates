@@ -1,0 +1,16 @@
+/* The note that says what a thing does. One look everywhere: the name large, what it does, what it is worth now, then the meaning of the words that are underlined. */
+#tip{width:max-content;max-width:21em;padding:.3em 1.2em;line-height:1.2;z-index:3;text-wrap:balance}#tip::before{content:'';position:absolute;z-index:-1;inset:-.5em -.7em;background:#0a0302d9;filter:blur(.75em)}
+#tip b{display:block;font-weight:400;font-size:1.45em;line-height:1.1;margin-bottom:.1em}#tip .does,#tip .now,#tip .next{display:block}#tip .does{font-size:1.08em}#tip .now,#tip .next{margin-top:.2em}#tip .now{font-style:italic}#tip .gain{font-size:1.2em;white-space:nowrap}
+dfn{font-style:normal;text-decoration:underline dotted;text-decoration-thickness:.09em;text-underline-offset:.2em;text-decoration-color:#a9d3e8;color:#cfe9f5}
+.word{display:block;margin-top:.5em;font-size:.86em;line-height:1.2;color:#e2d3b2;text-wrap:balance}.word dfn{text-decoration:none;font-size:1.1em}.word dfn::after{content:':'}.word dfn.cl{color:var(--rose)}.word dfn.li{color:var(--lira)}
+#tip .do{margin:.45em 0 0;font-style:italic}#tip .acts{margin:.2em 0 0;display:flex;flex-wrap:wrap;justify-content:center;gap:0 1em}#tip button{margin:.4em 0 .1em}#tip button:disabled{opacity:.6}
+.tall #tip{max-width:min(94vw,22em);font-size:1.1em}#tip:not(:has(b))::before{inset:-.35em -.8em}
+/* What each result pays, under the lire counter */
+#tip .rates{display:grid;grid-template-columns:auto auto;justify-content:center;gap:.1em 1.1em;margin:.35em 0;text-align:left;font-size:1.1em}.pay .li{margin-left:.15em}
+/* The words that the cards on offer use, once for all three */
+#offer .gloss{position:absolute;left:50%;transform:translateX(-50%);width:min(92vw,44em);text-align:center}#offer .gloss .word{margin-top:.3em}.tall #offer .cap{font-size:.96em;line-height:1.16}.tall #offer .gloss{width:97vw}.tall #offer .gloss .word{margin-top:.2em;font-size:.82em;line-height:1.12}.tall #offer .none{padding:.3em 1em}
+@media(max-height:500px) and (orientation:landscape){#offer .gloss{left:auto;right:1em;transform:none;width:19vw}#tip{font-size:.95em}#tip .word{margin-top:.3em}}
+/* Short: the name leads the line, and the meanings share one */
+#tip.at{padding:.2em .9em;line-height:1.16}#tip b:has(+.does){display:inline;font-size:1.25em;margin-right:.45em}#tip .does{display:inline}#tip .does+.now{display:block}.tall #tip{font-size:1em}#tip .words{display:block;margin-top:.15em}#tip .word{display:inline-block;margin:0 .5em}#tip .does+.now{margin-top:.1em}#tip .acts{margin-top:.1em}#tip .do{margin-top:.25em}
+#tip .rates{display:flex;flex-wrap:wrap;justify-content:center;gap:.1em 1.1em;margin:.15em 0;font-size:1.05em}#tip .rates>span{white-space:nowrap}
+#offer .gloss .word{display:inline-block;margin:0 .6em}
