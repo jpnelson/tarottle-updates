@@ -1,0 +1,14 @@
+// Symbols that stand for the names of the four suits, drawn as in the name strips of the cards (../cards-make/make.py).
+// Drawn as inline svg, so they need no font and take the colour of the words around them. Each one keeps its word for screen readers.
+const D={
+wands:'<path transform="rotate(25 200 200)" d="M168 390H232L246 40A50 38 0 0 0 154 40ZM200 160V110L292 76L276 126ZM200 240V190L108 156L124 206ZM200 320V270L292 236L276 286Z"/>',
+cups:'<path d="M58 44H342V74H330A130 170 0 0 1 218 228V244A40 20 0 0 1 218 276V301A105 70 0 0 1 305 370H95A105 70 0 0 1 182 301V276A40 20 0 0 1 182 244V228A130 170 0 0 1 70 74H58Z"/>',
+swords:'<path transform="rotate(35 200 200)" d="M200 0L232 50L226 262H294A17 17 0 0 1 294 296H218V346A32 28 0 1 1 182 346V296H106A17 17 0 0 1 106 262H174L168 50Z"/>',
+coins:`<path fill-rule="evenodd" d="${[[200,200,170],[200,200,138],[200,200,120],...[...Array(8)].map((_,i)=>[200+72*Math.cos(i*Math.PI/4),200+72*Math.sin(i*Math.PI/4),24]),[200,200,30]].map(([x,y,r])=>`M${(x-r).toFixed(1)} ${y.toFixed(1)}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0Z`).join('')}"/>`};
+export const icon=w=>{const k=w.toLowerCase();return`<svg class="ic ic-${k}" viewBox="0 0 400 400" role="img" aria-label="${w}">${D[k]}</svg>`};
+// The lire symbol: the new coin's sun, flat like the suits. lira(html) puts it before every lira or lire that is written there, once, and leaves the inside of tags alone.
+const LIRA='<svg class="ic ic-lira" viewBox="0 0 400 400" aria-hidden="true"><path fill-rule="evenodd" d="M15 200a185 185 0 1 0 370 0a185 185 0 1 0 -370 0ZM200 50L224 143L306 94L257 176L350 200L257 224L306 306L224 257L200 350L176 257L94 306L143 224L50 200L143 176L94 94L176 143Z"/></svg>';
+export const lira=t=>String(t).replace(/<span class="lr">.*?<\/span>|<[^>]*>|\b(lir[ae])\b/gi,(a,w)=>w?`<span class="lr">${LIRA}${w}</span>`:a);
+// Puts suit symbols into a line of the game's words: "Light 5, Wands" becomes 5 and a wand, since the suit says which side it is. "dark 3" on the scales stays in words.
+export const sym=t=>lira(t).replace(/\b(?:light|dark) (\d+)(?:,| of) (Wands|Cups|Swords|Coins)/gi,(_,n,u)=>`<span class="sy">${n}${icon(u)}</span>`)
+ .replace(/\b(Page|Knight|Queen|King) of (Wands|Cups|Swords|Coins)/g,(_,r,u)=>`<span class="sy co">${r}${icon(u)}</span>`).replace(/\b(Three|Four|Five|Six) (Wands|Cups|Swords|Coins)\b/g,(_,n,u)=>`<span class="sy">${n} ${icon(u)}</span>`).replace(/\bCup you lay/g,()=>icon('Cups')+' you lay');

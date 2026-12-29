@@ -1,0 +1,39 @@
+// The note that says what a thing does: one look and one order of words for a card in hand, laid, hung, won or for sale, a trinket and the lire.
+// Its name, what it does, what it is worth now, and the meaning of any game word it uses, which is underlined.
+//   show(note,box,o)  puts note by box, a {left,top,right,bottom} in pixels of the stage. hide() takes it away.
+//   note: ofCard(c,S), ofTrinket(k,S), or your own {n name, t what it does, now what it is worth at the moment, next HTML of what playing it would do, say more HTML, acts:[{label HTML, run, off, main for the gold button}]}
+//   o: {side 'up' or 'down' to try first, mid to centre it on the stage, word false for no meanings}
+import {sym} from './symbols.js';import {WORDS} from './glossary.js';import {M,C,TR,name,framed} from './rules.js';import {trinketNow} from './labels.js';
+const $=s=>document.querySelector(s);
+// Points and balance look the same wherever they are written: gold and red.
+export const mark=t=>sym(t).replace(/([+-]?\d+ )?\bpoints?\b/gi,'<em class="pt">$&</em>').replace(/([+-]?\d+ )?\bbalance\b/gi,'<em class="cl">$&</em>');
+// Only the words marked in the glossary are explained; the rest most players know.
+const COLOURED={balance:'cl',lira:'li'},MOST=2,cap=t=>t[0].toUpperCase()+t.slice(1);
+const TERMS=Object.keys(WORDS).filter(k=>WORDS[k].mark).map(k=>({k,as:[...WORDS[k].as].sort((a,b)=>b.length-a.length)})).map(q=>({...q,re:new RegExp(`\\b(?:${q.as.join('|')})\\b`,/^[A-Z]/.test(q.as[0])?'':'i')})).sort((a,b)=>!!COLOURED[a.k]-!!COLOURED[b.k]);
+export const terms=(t,most=MOST)=>TERMS.filter(q=>q.re.test(t||'')).slice(0,most).map(q=>q.k);
+// A few words each, so that a note stays short.
+export const meaning=k=>`<small class="word"><dfn${COLOURED[k]?` class="${COLOURED[k]}"`:''}>${sym(cap(k))}</dfn> ${WORDS[k].s}</small>`;
+// The words of an effect, with the terms underlined that are explained beside it
+export const effect=(t,l=terms(t))=>{for(const k of l)if(!COLOURED[k]){const r=TERMS.find(q=>q.k===k).re;t=t.replace(new RegExp(r.source,r.flags+'g'),'<dfn>$&</dfn>')};return mark(t)};
+const live=(q,S)=>S&&q.now&&S.ph!=='gain'&&S.ph!=='shop'&&q.now(S)||'';
+export const ofCard=(c,S)=>{const q=c.m?M[c.m]:C[c.e];return q?{n:c.m?q.n:name(c),t:q.t,now:live(q,S)}:{n:name(c),t:S?.slots?.includes(c.id)?framed(c):''}};
+export const ofTrinket=(k,S)=>({n:TR[k].n,t:TR[k].t,now:S?trinketNow(k,S):''});
+export const html=({n='',t='',now='',next='',say='',acts=[]},{word=true}={})=>{const l=word?terms(t):[];return(n?`<b>${sym(n)}</b>`:'')+(t?`<span class="does">${effect(t,l)}</span>`:'')+(now?`<span class="now">${mark(now)}</span>`:'')+(next?`<span class="next">${next}</span>`:'')+(l.length?`<span class="words">${l.map(meaning).join(' ')}</span>`:'')+say+(acts.length?`<p class="acts">${acts.map((a,i)=>`<button class="${a.main?'main':'act'}" data-act="${i}"${a.off?' disabled':''}>${a.label}</button>`).join('')}</p>`:'')};
+export const fill=(note,o)=>{const e=$('#tip');e.className='at';e.style.maxWidth='';e.innerHTML=html(note,o);e.hidden=!e.textContent;e.querySelectorAll('[data-act]').forEach(b=>b.onclick=v=>{v.stopPropagation();note.acts[b.dataset.act].run?.()});return e};
+//   clear(box,cover)  puts it near box where it covers no card, for the table.
+// Over the thing or under it, clear of it. Where neither fits, beside it.
+export const place=(r,{side='up',gap=8,mid=false,top=6}={})=>{const e=$('#tip'),s=$('#stage'),W=s.clientWidth,H=s.clientHeight,w=e.offsetWidth,h=e.offsetHeight,within=(v,a,b)=>Math.max(a,Math.min(b,v)),up=r.top-gap-h,dn=r.bottom+gap,U=up>=top,D=dn+h<=H-6;
+  let x=within((mid?W:r.left+r.right)/2-w/2,6,W-w-6),y=U&&(side==='up'||!D)?up:dn;
+  if(!U&&!D){y=within((r.top+r.bottom-h)/2,top,H-h-6);const R=r.right+gap,L=r.left-gap-w,fits=[R+w<=W-6&&R,L>=6&&L].filter(v=>v!==false);if(fits.length)x=W-r.right>r.left||fits.length<2?fits[0]:fits[1];else y=side==='up'?top:H-h-6}
+  e.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px)`};
+// In the open: the spot near r that covers least. cover: [{left,top,right,bottom,w}], w how bad it is to cover, 1 for a card. Tries a wide, a middling and a narrow note.
+let was='';
+export const clear=(r,cover,top=6)=>{const e=$('#tip'),s=$('#stage'),W=s.clientWidth,H=s.clientHeight,key=JSON.stringify([e.innerHTML,W,H,r,cover,top],(k,v)=>typeof v==='number'?Math.round(v*10)/10:v);if(key===was&&e.style.maxWidth)return;was=key;
+  const pad=6,G=8,mx=(r.left+r.right)/2,my=(r.top+r.bottom)/2;let best=null;
+  for(const m of ['31em','24em','17em']){e.style.maxWidth=`min(${m},${W-12}px)`;const w=e.offsetWidth,h=e.offsetHeight;
+    for(let y=top;y<=Math.max(top,H-h-6);y+=G)for(let x=6;x<=Math.max(6,W-w-6);x+=G){let c=Math.hypot(Math.max(0,x-r.right,r.left-x-w),Math.max(0,y-r.bottom,r.top-y-h))+Math.abs(x+w/2-mx)*.6+Math.abs(y+h/2-my)*.05;if(best&&c>=best.c)continue;
+      for(const q of cover){const i=Math.min(x+w+pad,q.right)-Math.max(x-pad,q.left),j=Math.min(y+h+pad,q.bottom)-Math.max(y-pad,q.top);if(i>0&&j>0)c+=q.w*(40+i*j*.12)}
+      if(!best||c<best.c)best={c,x,y,m}}}
+  e.style.maxWidth=`min(${best.m},${W-12}px)`;e.style.transform=`translate(${Math.round(best.x)}px,${Math.round(best.y)}px)`};
+export const show=(note,box,o)=>{fill(note,o);place(box,o)};
+export const hide=()=>{$('#tip').hidden=true};
