@@ -1,0 +1,135 @@
+// Crossed Majors. A Major crossed with a card of a suit gives up its own effect for one of the suit's. 22 Majors by 4 suits, 88 effects. In a card, c.m is the Major, c.s the suit and c.y the card across it; a Major without them is uncrossed, which is rare, and has its effect in rules.js.
+// Wands grow over the run, Cups raise the scales, Swords destroy, Pentacles pay lire.
+// t: the text. go(S,id) runs once and gives back the points it added. x(S,d,id) is what it adds to the × of the scales. now: a line about where it stands.
+// S.run counts the run, this reading too: clients who paid, faces laid, quad readings with all four suits, on finishes on the target, pairs of equal numbers, sides changed, three streaks of 3 or more, far readings that reached 12, laps past 15, steps moved, light and dark finishes, back cards returned. S.calm: clients in a row you hung nothing for.
+// rules.js hands its helpers over with use(), so that neither file has to wait for the other.
+let H;export const use=h=>{H=h};
+const n=(S,k)=>S.run?.[k]||0,all=(S,k)=>H.raise(S,k),each=(k,c)=>Math.floor(k/c);
+const nums=S=>H.cards(S).filter(id=>S.worth?.[id]),face=S=>H.cards(S).filter(id=>S.all[id].e),w=(S,id)=>S.worth[id];
+const smallest=S=>nums(S).toSorted((a,b)=>w(S,a)-w(S,b))[0],largest=S=>nums(S).toSorted((a,b)=>w(S,b)-w(S,a))[0],last=S=>nums(S).at(-1),first=S=>nums(S)[0];
+const big=S=>S.deck.filter(id=>Math.abs(S.all[id].w)>5).length,bigOn=S=>H.cards(S).filter(id=>Math.abs(S.all[id].w)>5).length;
+const sides=S=>H.crossers(S).length,pairs=S=>Object.values(Object.groupBy(nums(S),id=>Math.abs(S.all[id].w))).reduce((a,l)=>a+(l.length>>1),0);
+const lone=S=>H.cards(S).filter(id=>S.all[id].s>=0&&H.laidOf(S,S.all[id].s)===1);
+const grow=(S,id,k=1)=>{const v=(S.more?.[id]||0)+k;S.more={...S.more,[id]:v};return v},grown=(S,id)=>S.more?.[id]||0;
+const pay=(S,k)=>{S.coined=(S.coined||0)+k;return 0};
+// Destroys the cards, and gives back the ones that went.
+const kill=(S,l)=>l.filter(id=>id&&H.destroy(S,id));
+const lucky=(S,id,k)=>{const x=Math.sin(S.nt*51.7+S.cl*23.3+(S.aim||0)*7.9+(id||0)*13.1)*9631.7;return Math.floor((x-Math.floor(x))*(k+1))};
+const c=(t,o)=>({t,...o});
+const T='Table numbers';
+export const X={
+fool:{
+w:c(`${T}: +1× for every 3 clients who paid this run.`,{go:S=>all(S,each(n(S,'paid'),3)),now:S=>`Now +${each(n(S,'paid'),3)}×.`}),
+c:c('Your first hand is 1 card.\nScales +2×.',{x:()=>2}),
+s:c(`Destroy the last table number.\n${T}: +2×.`,{go:S=>{const p=all(S,2);kill(S,[last(S)]);return p}}),
+p:c(`If you have 3 lire or less: table numbers +4×.`,{go:S=>S.lire<=3?all(S,4):0})},
+magician:{
+w:c('+10 points for each face card you laid this run.',{go:S=>10*n(S,'faces'),now:S=>`Now +${10*n(S,'faces')} points.`}),
+c:c('Scales +1× for each face card on the table.',{x:S=>face(S).length}),
+s:c('Destroy the face cards on the table.\n+60 points for each.',{go:S=>60*kill(S,face(S)).length}),
+p:c('+2 lire for each face card on the table.',{go:S=>pay(S,2*face(S).length)})},
+priestess:{
+w:c(`${T}: +1× for each reading this run with all four suits.`,{go:S=>all(S,n(S,'quad')),now:S=>`Now +${n(S,'quad')}×.`}),
+c:c('If all four suits: scales +2×.',{x:S=>H.kinds(S)>3?2:0}),
+s:c('If all four suits: destroy the smallest table number.\nIf you do: +50 points.',{go:S=>H.kinds(S)>3?50*kill(S,[smallest(S)]).length:0}),
+p:c('If all four suits: +4 lire.',{go:S=>pay(S,H.kinds(S)>3?4:0)})},
+empress:{
+w:c('A copy of your last light table number joins your deck.',{go:S=>{const id=nums(S).findLast(i=>S.all[i].w>0);if(id)H.copy(S,id);return 0}}),
+c:c('Scales +1× for every 8 cards in your deck.',{x:S=>each(S.deck.length,8),now:S=>`Now +${each(S.deck.length,8)}×.`}),
+s:c('Destroy the first light table number.\nThe other light ones: +5×.',{go:S=>{const l=nums(S).filter(i=>S.all[i].w>0);return kill(S,[l[0]]).length?H.raise(S,5,l.slice(1)):0}}),
+p:c('+1 lira for every 5 cards in your deck.',{go:S=>pay(S,each(S.deck.length,5)),now:S=>`Now +${each(S.deck.length,5)}.`})},
+emperor:{
+w:c(`${T}: +1× for each time you finished on the target this run.`,{go:S=>all(S,n(S,'on')),now:S=>`Now +${n(S,'on')}×.`}),
+c:c('Scales +1× for each King and Queen in play.',{x:S=>H.inPlay(S).filter(id=>/^[kq]/.test(S.all[id].e||'')).length}),
+s:c('Destroy the smallest table number.\nThe largest: +6×.',{go:S=>{const b=largest(S),a=smallest(S);return a&&b&&a!==b&&kill(S,[a]).length?H.raise(S,6,[b]):0}}),
+p:c('+1 lira for every 4 steps you finish from level.',{go:S=>pay(S,each(Math.abs(S.b),4))})},
+hierophant:{
+w:c(`${T}: +1× for every 3 Wands in your deck.`,{go:S=>all(S,each(H.inDeck(S,0),3)),now:S=>`Now +${each(H.inDeck(S,0),3)}×.`}),
+c:c('Scales +1× for each table card of one suit after the second.',{x:S=>Math.max(0,H.most(S)-2)}),
+s:c('Destroy each table card whose suit is there only once.\n+20 points for each.',{go:S=>20*kill(S,lone(S)).length}),
+p:c('+1 lira for each table card of your most laid suit.',{go:S=>pay(S,H.most(S))})},
+lovers:{
+w:c('+15 points for each pair of equal numbers you laid this run.',{go:S=>15*n(S,'pairs'),now:S=>`Now +${15*n(S,'pairs')} points.`}),
+c:c('Scales +2× for each pair of equal table numbers.',{x:S=>2*pairs(S)}),
+s:c('If two table numbers are equal: destroy one.\nThe other: +8×.',{go:S=>{const l=nums(S),a=l.find((i,k)=>l.some((j,q)=>q>k&&Math.abs(S.all[j].w)===Math.abs(S.all[i].w))),b=a&&l.findLast(j=>j!==a&&Math.abs(S.all[j].w)===Math.abs(S.all[a].w));return b&&kill(S,[a]).length?H.raise(S,8,[b]):0}}),
+p:c('+3 lire for each pair of equal table numbers.',{go:S=>pay(S,3*pairs(S))})},
+chariot:{
+w:c('+8 points for each time the scales changed sides this run.',{go:S=>8*n(S,'sides'),now:S=>`Now +${8*n(S,'sides')} points.`}),
+c:c('Scales +1× for each time they changed sides.',{x:S=>sides(S)}),
+s:c('Destroy the first number that changed sides.\nThe others on the table: +3×.',{go:S=>{const a=H.crossers(S)[0];return a&&kill(S,[a]).length?H.raise(S,3,nums(S).filter(i=>i!==a)):0}}),
+p:c('+2 lire for each time the scales changed sides.',{go:S=>pay(S,2*sides(S))})},
+strength:{
+w:c(`${T}: +1× for every 3 cards in your deck that are a 6, 7 or 8.`,{go:S=>all(S,each(big(S),3)),now:S=>`Now +${each(big(S),3)}×.`}),
+c:c('If three table cards are a 6, 7 or 8: scales +3×.',{x:S=>bigOn(S)>2?3:0}),
+s:c('Destroy each 1, 2 and 3 on the table.\nThe rest: +2× for each.',{go:S=>{const l=nums(S).filter(i=>Math.abs(S.all[i].w)<4),k=kill(S,l).length;return H.raise(S,2*k,nums(S).filter(i=>!l.includes(i)))}}),
+p:c('+1 lira for each 6, 7 and 8 on the table.',{go:S=>pay(S,bigOn(S))})},
+hermit:{
+w:c(`${T}: +1× for each client in a row you hung nothing for.`,{go:S=>all(S,S.calm||0),now:S=>`Now +${S.calm||0}×.`}),
+c:c('If two slots are empty: scales +2×.',{x:S=>S.slots.filter(i=>!i).length>1?2:0}),
+s:c('Destroy the smallest number left in your hand.\nIf you do: +40 points.',{go:S=>40*kill(S,[S.hand.filter(i=>S.all[i].w).sort((a,b)=>Math.abs(S.all[a].w)-Math.abs(S.all[b].w))[0]]).length}),
+p:c(`${T}: +1× for every 5 lire you have.`,{go:S=>all(S,each(S.lire||0,5)),now:S=>`Now +${each(S.lire||0,5)}×.`})},
+wheel:{
+w:c(`${T}: +1×.\nGrows by 0 or 1 each time it counts, at random.`,{go:(S,id)=>{const p=all(S,1+grown(S,id));grow(S,id,lucky(S,id,1));return p},now:(S,id)=>`Now +${1+grown(S,id)}×.`}),
+c:c('Scales +0× to +3× more, at random for each client.',{x:(S,d,id)=>lucky(S,id,3),now:(S,id)=>`This client: +${lucky(S,id,3)}×.`}),
+s:c('Destroy a random table number.\nThe others: +3×.',{go:(S,id)=>{const l=nums(S),a=l[lucky(S,id,l.length-1)];return a&&kill(S,[a]).length?H.raise(S,3,l.filter(i=>i!==a)):0}}),
+p:c('+0 to 6 lire, at random.',{go:(S,id)=>pay(S,lucky(S,id,6))})},
+justice:{
+w:c(`${T}: +1× for each client in a row you finished on the target.`,{go:S=>all(S,H.off(S)?0:S.streak+1),now:S=>`In a row so far: ${S.streak}.`}),
+c:c('On the target twice in a row or more: scales +3×.',{x:(S,d)=>!d&&S.streak?3:0}),
+s:c('On the target: destroy the smallest number in your deck.\nIf you do: +50 points.',{go:S=>H.off(S)?0:50*kill(S,[S.deck.filter(i=>S.all[i].w&&!S.slots.includes(i)).sort((a,b)=>Math.abs(S.all[a].w)-Math.abs(S.all[b].w))[0]]).length}),
+p:c('On the target: +4 lire.',{go:S=>pay(S,H.off(S)?0:4)})},
+hanged:{
+w:c('The last table number: +2×.\nGrows by +2× each time it counts.',{go:(S,id)=>last(S)?H.raise(S,2*grow(S,id),[last(S)]):0,now:(S,id)=>`Now +${2*(grown(S,id)+1)}×.`}),
+c:c('If the last table number moved 8 steps or more: scales +2×.',{x:S=>last(S)&&w(S,last(S))>7?2:0}),
+s:c('Destroy the last table number.\nIf you do: +15 points for each step it moved.',{go:S=>{const a=last(S),k=a&&w(S,a);return a&&kill(S,[a]).length?15*k:0}}),
+p:c('+1 lira for every 2 steps the last table number moved.',{go:S=>pay(S,last(S)?each(w(S,last(S)),2):0)})},
+death:{
+w:c('+15 points for each card destroyed this run.',{go:S=>15*(S.killed||0),now:S=>`Now +${15*(S.killed||0)} points.`}),
+c:c('Scales +1× for every 4 cards destroyed this run.',{x:S=>each(S.killed||0,4),now:S=>`Now +${each(S.killed||0,4)}×.`}),
+s:c('Destroy the first and last table cards.',{go:S=>{const l=H.cards(S).filter(i=>!S.all[i].m);kill(S,[...new Set([l[0],l.at(-1)])]);return 0}}),
+p:c('+2 lire each time a card is destroyed in a reading.',{})},
+temperance:{
+w:c(`${T}: +1× for each streak of 3 or more this run.`,{go:S=>all(S,n(S,'three')),now:S=>`Now +${n(S,'three')}×.`}),
+c:c('Scales +1× for each number in your longest streak after the second.',{x:S=>Math.max(0,(S.long||0)-2)}),
+s:c('Destroy each table number that is still ×1.\n+25 points for each.',{go:S=>25*kill(S,nums(S).filter(i=>S.x[i]===1)).length}),
+p:c('+1 lira for each number in your longest streak.',{go:S=>pay(S,S.long||0)})},
+devil:{
+w:c(`On the target: table numbers +1×.\nGrows by +1× each time.`,{go:(S,id)=>H.off(S)?0:all(S,grow(S,id)),now:(S,id)=>`Now +${grown(S,id)+1}×.`}),
+c:c('Scales +1× for each Major in play.',{x:S=>H.inPlay(S).filter(i=>S.all[i].m).length}),
+s:c('Destroy every number left in your hand.\n+20 points for each.',{go:S=>20*kill(S,S.hand.filter(i=>S.all[i].w)).length}),
+p:c('Pay 3 lire.\nIf you do: table numbers +4×.',{go:S=>{if((S.lire||0)+(S.coined||0)<3)return 0;pay(S,-3);return all(S,4)}})},
+tower:{
+w:c(`${T}: +1× for each reading this run that reached 12.`,{go:S=>all(S,n(S,'far')),now:S=>`Now +${n(S,'far')}×.`}),
+c:c('If the scales reached 12 on both sides: scales +6×.',{x:S=>S.path.some(v=>v>11)&&S.path.some(v=>v<-11)?6:0}),
+s:c('If the scales reached 12: destroy the number that got them there.\nIf you do: +70 points.',{go:S=>{const a=nums(S).find(i=>Math.abs(S.at[i])>11);return a?70*kill(S,[a]).length:0}}),
+p:c('If the scales reached 12: +4 lire.',{go:S=>pay(S,H.reached(S)?4:0)})},
+star:{
+w:c('+1 point for every 2 steps your numbers moved the scales this run.',{go:S=>each(n(S,'steps'),2),now:S=>`Now +${each(n(S,'steps'),2)} points.`}),
+c:c('Scales +1× for each table number that landed on the target.',{x:S=>nums(S).filter(i=>S.at[i]===S.goal).length}),
+s:c('Destroy the largest table number.\nIf you do: +12 points for each step it moved.',{go:S=>{const a=largest(S),k=a&&w(S,a);return a&&kill(S,[a]).length?12*k:0}}),
+p:c('+2 lire for each trinket you own.',{go:S=>pay(S,2*(S.tr||[]).length)})},
+moon:{
+w:c('Dark table numbers: +1× for each reading this run that ended dark.',{go:S=>H.raise(S,n(S,'dark'),H.dark(S)),now:S=>`Now +${n(S,'dark')}×.`}),
+c:c('If every table number is dark: scales +3×.',{x:S=>nums(S).length&&nums(S).every(i=>S.all[i].w<0)?3:0}),
+s:c('Destroy the last light table number.\nIf you do: dark ones +4×.',{go:S=>kill(S,[H.light(S).at(-1)]).length?H.raise(S,4,H.dark(S)):0}),
+p:c('+1 lira for each dark table number.',{go:S=>pay(S,H.dark(S).length)})},
+sun:{
+w:c('Light table numbers: +1× for each reading this run that ended light.',{go:S=>H.raise(S,n(S,'light'),H.light(S)),now:S=>`Now +${n(S,'light')}×.`}),
+c:c('If every table number is light: scales +3×.',{x:S=>nums(S).length&&nums(S).every(i=>S.all[i].w>0)?3:0}),
+s:c('Destroy the last dark table number.\nIf you do: light ones +4×.',{go:S=>kill(S,[H.dark(S).at(-1)]).length?H.raise(S,4,H.light(S)):0}),
+p:c('+1 lira for each light table number.',{go:S=>pay(S,H.light(S).length)})},
+judgement:{
+w:c(`The last card destroyed comes back to your deck.\n${T}: +1× for each that came back this run.`,{go:S=>{H.back(S);return all(S,n(S,'back'))},now:S=>`Came back so far: ${n(S,'back')}.`}),
+c:c('If the first and last table cards share a suit: scales +2×.',{x:S=>{const l=H.cards(S);return l.length>1&&S.all[l[0]].s>=0&&S.all[l[0]].s===S.all[l.at(-1)].s?2:0}}),
+s:c('Destroy the first table number.\nThe others get its ×.',{go:S=>{const a=first(S),x=a&&S.x[a];return a&&kill(S,[a]).length?H.raise(S,x,nums(S).filter(i=>i!==a)):0}}),
+p:c('+1 lira for each Major you own.',{go:S=>pay(S,S.deck.filter(i=>S.all[i].m).length)})},
+world:{
+w:c(`${T}: +1× for each reading this run that went past 15.`,{go:S=>all(S,n(S,'laps')),now:S=>`Now +${n(S,'laps')}×.`}),
+c:c('If you went past 15 twice or more: scales +4×.',{x:S=>(S.round||0)>1?4:0}),
+s:c('If you went past 15: destroy the smallest table number.\nThe others: +3×.',{go:S=>{const a=S.round&&smallest(S);return a&&kill(S,[a]).length?H.raise(S,3,nums(S).filter(i=>i!==a)):0}}),
+p:c('+3 lire for each time you went past 15.',{go:S=>pay(S,3*(S.round||0))})}};
+// The World crossed still takes the scales past 15, or its effects would need an uncrossed one.
+for(const k in X.world)X.world[k].t='Go past 15: you come out at the other end.\n'+X.world[k].t;
+export const xOf=c=>c&&c.m&&c.s>=0?X[c.m]?.['wcsp'[c.s]]:null;
+// What the run remembers. Counted once for each client who pays, before the cards count.
+export const tick=S=>{const r=S.run||{},add=(k,v)=>v?(r[k]||0)+v:r[k]||0;S.run={paid:add('paid',1),faces:add('faces',face(S).length),quad:add('quad',+(H.kinds(S)>3)),on:add('on',+!H.off(S)),pairs:add('pairs',pairs(S)),sides:add('sides',sides(S)),three:add('three',+((S.long||0)>2)),far:add('far',+H.reached(S)),laps:add('laps',+!!S.round),steps:add('steps',nums(S).reduce((a,i)=>a+w(S,i),0)),light:add('light',+(S.b>0)),dark:add('dark',+(S.b<0)),back:r.back||0}};

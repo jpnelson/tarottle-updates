@@ -1,0 +1,216 @@
+// What a card says without its note: kind (p points, c balance, s score, n neither), the amount, when it applies, and one line for under a frame where the amount alone says too little.
+// In the hand the amount and the when stand under the card, so keep them to about 40 letters together, and the frame's line to 16.
+// Says the same as t in rules.js: change both together.
+export const SHORT={
+fool:["n","Scales +10×","but your last hand is 1 card"],
+magician:["n","All four suits","is what every card counts as","All suits"],
+priestess:["p","Triple ×","for table numbers, with all four suits","Triple, 4 suits"],
+empress:["p","+2×","for light numbers, more after each client","Grows +2×"],
+emperor:["n","Scales +6×","but the target is at 12","+6×, at 12"],
+hierophant:["p","Triple ×","for a suit with 3 on the table","Triple, 3 a suit"],
+lovers:["p","Triple ×","for each of two equal numbers","Triple a pair"],
+chariot:["n","Scales +3×","each time they change sides","+3× a cross"],
+strength:["p","All score","twice your largest table number","All 2× largest"],
+hermit:["n","Scales +8×","if three slots are empty","+8× if 3 empty"],
+wheel:["n","Scales +0 to 12×","at random for each client","+0 to 12×"],
+justice:["n","Scales +1×","per finish on the target this run","+1× a finish"],
+hanged:["p","5 times ×","for the last table number","5 times last"],
+death:["p","+1×","for dark ones, per card destroyed","Destroys, +1×"],
+temperance:["n","No breaks","Every number carries on your streak","Never breaks"],
+devil:["n","Scales triple","on the target. If not, nothing scores","Triple or none"],
+tower:["p","+1×","for every 3 steps at your furthest","+1× per 3 out"],
+star:["n","All to target","Scales +2× for each that lands on it"],
+moon:["p","+1×","for dark numbers, per dark one you own","+1× a dark one"],
+sun:["p","+1×","for light numbers, per light one you own","+1× a light one"],
+judgement:["p","Highest ×","on the table, for every table number","All to highest"],
+world:["n","Scales +3×","each time you go past 15","+3× past 15"],
+fw:["p","+20 points",""],
+fc:["n","+1 card","in each hand"],
+fs:["n","1 off","counts as on the target","1 off is on"],
+fp:["n","Keep cards","that you do not lay"],
+cw:["p","+15 points","for each number in your longest streak","+15 a streak"],
+cc:["p","+45 points","on the target","+45 on target"],
+cs:["p","+7 points","for each step the scales are from level","+7 a step"],
+cp:["l","+2 lire",""],
+qw:["n","Scales +1×","with a streak of 3 or more","+1×, streak 3"],
+qc:["n","Scales +1×","for this client"],
+qs:["n","Scales +2×","on the target","+2× on target"],
+qp:["p","+5 points","for each lira you have","+5 a lira"],
+kw:["p","+20 points","for each Wands table card","+20 a Wands"],
+kc:["p","+20 points","for each Cups table card","+20 a Cups"],
+ks:["p","+30 points","but destroys the card before him"]};
+
+// The same for the crossed Majors, by Major and suit. Says the same as t in cross.js: change both together.
+Object.assign(SHORT,{
+'fool.w':["p","+1×","for every 3 clients who paid this run","+1× per 3"],
+'fool.c':["n","Scales +2×","but your first hand is 1 card"],
+'fool.s':["p","+2×","but destroys the last table number","+2×, destroys"],
+'fool.p':["p","+4×","if you have 3 lire or less","+4× if poor"],
+'magician.w':["p","+10 points","for each face card laid this run","+10 a face"],
+'magician.c':["n","Scales +1×","for each face card on the table","+1× a face"],
+'magician.s':["p","+60 points","for each table face card, destroyed","+60 a face"],
+'magician.p':["l","+2 lire","for each face card on the table"],
+'priestess.w':["p","+1×","for each reading with all four suits","+1×, 4 suits"],
+'priestess.c':["n","Scales +2×","if all four suits","+2×, 4 suits"],
+'priestess.s':["p","+50 points","if all four suits. Destroys the smallest","+50, 4 suits"],
+'priestess.p':["l","+4 lire","if all four suits"],
+'empress.w':["n","A copy","of your last light table number","Copies a light"],
+'empress.c':["n","Scales +1×","for every 8 cards in your deck","+1× per 8"],
+'empress.s':["p","+5×","for light ones, but destroys the first","Light +5×"],
+'empress.p':["l","+1 lira","for every 5 cards in your deck"],
+'emperor.w':["p","+1×","for each finish on the target this run","+1× a finish"],
+'emperor.c':["n","Scales +1×","for each King and Queen in play","+1× a K or Q"],
+'emperor.s':["p","+6×","for the largest. Destroys the smallest","Largest +6×"],
+'emperor.p':["l","+1 lira","for every 4 steps you finish from level"],
+'hierophant.w':["p","+1×","for every 3 Wands in your deck","+1×, Wands"],
+'hierophant.c':["n","Scales +1×","for each of one suit after the second","+1× past 2"],
+'hierophant.s':["p","+20 points","for each lone suit card, destroyed","+20 a lone"],
+'hierophant.p':["l","+1 lira","for each card of your most laid suit"],
+'lovers.w':["p","+15 points","for each pair laid this run","+15 a pair"],
+'lovers.c':["n","Scales +2×","for each pair of equal numbers","+2× a pair"],
+'lovers.s':["p","+8×","for one of two equal numbers. Destroys one","Pair: +8×"],
+'lovers.p':["l","+3 lire","for each pair of equal numbers"],
+'chariot.w':["p","+8 points","for each change of side this run","+8 a cross"],
+'chariot.c':["n","Scales +1×","for each time they change sides","+1× a cross"],
+'chariot.s':["p","+3×","but destroys the first to change sides","+3×, destroys"],
+'chariot.p':["l","+2 lire","for each time the scales change sides"],
+'strength.w':["p","+1×","for every 3 of your 6s, 7s and 8s","+1× per 3 big"],
+'strength.c':["n","Scales +3×","if three are a 6, 7 or 8","+3×, 3 big"],
+'strength.s':["p","+2×","for each 1, 2 and 3, destroyed","+2× a small"],
+'strength.p':["l","+1 lira","for each 6, 7 and 8 on the table"],
+'hermit.w':["p","+1×","for each client in a row you hung nothing","+1× a client"],
+'hermit.c':["n","Scales +2×","if two frames are empty","+2×, 2 empty"],
+'hermit.s':["p","+40 points","Destroys the smallest left in your hand","+40, destroys"],
+'hermit.p':["p","+1×","for every 5 lire you have","+1× per 5"],
+'wheel.w':["p","+1×","Grows by 0 or 1 at random","+1×, grows"],
+'wheel.c':["n","Scales +0 to 3×","at random for each client","+0 to 3×"],
+'wheel.s':["p","+3×","but destroys a random table number","+3×, destroys"],
+'wheel.p':["l","+0 to 6 lire","at random","+0 to 6"],
+'justice.w':["p","+1×","for each finish on the target in a row","+1× in a row"],
+'justice.c':["n","Scales +3×","on the target twice in a row","+3×, twice"],
+'justice.s':["p","+50 points","on the target. Destroys your smallest","+50 on target"],
+'justice.p':["l","+4 lire","on the target"],
+'hanged.w':["p","+2×","for the last number. Grows each time","Last +2×"],
+'hanged.c':["n","Scales +2×","if the last number moved 8 or more","+2×, last 8"],
+'hanged.s':["p","+15 points","a step of the last number, destroyed","+15 a step"],
+'hanged.p':["l","+1 lira","for every 2 steps of the last number"],
+'death.w':["p","+15 points","for each card destroyed this run","+15 a death"],
+'death.c':["n","Scales +1×","for every 4 cards destroyed this run","+1× per 4"],
+'death.s':["n","Destroys","the first and last table cards","Destroys two"],
+'death.p':["l","+2 lire","each time a card is destroyed"],
+'temperance.w':["p","+1×","for each streak of 3 or more this run","+1× a streak"],
+'temperance.c':["n","Scales +1×","for each in your streak after the second","+1× past 2"],
+'temperance.s':["p","+25 points","for each number still ×1, destroyed","+25 per ×1"],
+'temperance.p':["l","+1 lira","for each number in your longest streak"],
+'devil.w':["p","+1×","on the target. Grows each time","+1×, grows"],
+'devil.c':["n","Scales +1×","for each Major in play","+1× a Major"],
+'devil.s':["p","+20 points","for each number left in hand, destroyed","+20 a card"],
+'devil.p':["p","+4×","and you pay 3 lire","Pay 3, +4×"],
+'tower.w':["p","+1×","for each reading that reached 12","+1× per 12"],
+'tower.c':["n","Scales +6×","if they reached 12 on both sides","+6×, both 12s"],
+'tower.s':["p","+70 points","for the number that reached 12, destroyed","+70 at 12"],
+'tower.p':["l","+4 lire","if the scales reached 12"],
+'star.w':["p","+1 point","for every 2 steps moved this run","+1 per 2 steps"],
+'star.c':["n","Scales +1×","for each number to land on target","+1× a landing"],
+'star.s':["p","+12 points","a step of the largest number, destroyed","+12 a step"],
+'star.p':["l","+2 lire","for each trinket you own"],
+'moon.w':["p","+1×","for dark ones, per reading that ended dark","Dark +1×"],
+'moon.c':["n","Scales +3×","if every table number is dark","+3×, all dark"],
+'moon.s':["p","+4×","for dark ones. Destroys the last light one","Dark +4×"],
+'moon.p':["l","+1 lira","for each dark table number"],
+'sun.w':["p","+1×","for light ones, per reading that ended light","Light +1×"],
+'sun.c':["n","Scales +3×","if every table number is light","+3×, all light"],
+'sun.s':["p","+4×","for light ones. Destroys the last dark one","Light +4×"],
+'sun.p':["l","+1 lira","for each light table number"],
+'judgement.w':["p","+1×","for each destroyed card that came back","+1× a return"],
+'judgement.c':["n","Scales +2×","if the first and last share a suit","+2×, ends"],
+'judgement.s':["p","First’s ×","for the others. Destroys the first","All get first ×"],
+'judgement.p':["l","+1 lira","for each Major you own"],
+'world.w':["p","+1×","for each reading that went past 15","+1× per lap"],
+'world.c':["n","Scales +4×","if you go past 15 twice","+4×, 2 laps"],
+'world.s':["p","+3×","past 15, but destroys the smallest","+3× past 15"],
+'world.p':["l","+3 lire","for each time you go past 15"]});
+// Which of these a card has: a crossed Major by its suit, any other by its own key.
+export const shortOf=c=>!c?0:c.m&&c.s>=0?c.m+'.'+'wcsp'[c.s]:c.m||c.e;
+
+// The same for trinkets, in the shop. The kind l is lire.
+export const TRINKET={
+ball:["n","Look ahead","You see your next hand"],
+mirror:["n","Switch side","Light to dark or back, 1 a client"],
+hourglass:["n","Stop early","Scales +1× for each card left"],
+candle:["n","Scales +1×","but each hand has 1 card less"],
+skull:["n","Scales +1×","Breaks if you finish 2 or more off"],
+blind:["n","Scales +1×","No target shown until 4 cards laid"],
+cat:["n","Scales +1×","for a dark streak of 3"],
+lead:["n","Moves ×2","Every number goes twice as far"],
+bell:["n","+1 client","4 each night, not 3"],
+dice:["n","New hand","Swap your whole hand, once a client"],
+key:["n","A Major","in your first hand for each client"],
+thread:["n","Streaks survive","one card of the other side"],
+fork:["n","+1×","for each number that carries on a streak"],
+box:["p","+1×","for each number, per 5 lire you have"],
+purse:["l","+1 lira","from each client who pays"],
+lode:["n","Scales +1×","for every client"],
+music:["n","Scales +1×","for each client already read tonight"],
+tinder:["p","+8 points","for each Wands table card"],
+cup:["n","Scales +1×","for every two Cups table cards"],
+whet:["n","Swords ×2","Swords numbers go twice as far"],
+penny:["l","+1 lira","for each Pentacles table card"],
+clover:["n","Scales +1×","if table cards have all four suits"],
+ring:["n","Scales +2×","if four table cards share a suit"]};
+
+// What a trinket is doing at this moment, for its note. One short line: in a reading what it does now or how far it is from working, at the result what it did, and between clients and in the shop what your deck gives it.
+// A trinket with its own now in rules.js says that during a reading.
+import {TR,FRAMES,N,cards,hidden,off,owns,per,spots,canStop} from './rules.js';
+const many=(n,a,b=a+'s')=>`${n} ${n===1?a:b}`;
+export const trinketNow=(k,S)=>{const own=owns(S,k)||S.broke===k&&S.ph!=='gain'&&S.ph!=='shop',all=S.all,deck=(S.deck||[]).filter(id=>!S.slots.includes(id)).map(id=>all[id]).filter(Boolean),suit=s=>deck.filter(c=>!c.m&&c.s===s).length,suits=[0,1,2,3].map(suit);
+  if(S.ph==='play'){const l=cards(S).map(id=>all[id]),nums=l.filter(c=>c.w),dim=hidden(S),d=off(S),far=d?`Now ${d} off`:'Now on the target',q=TR[k].now?.(S);if(q)return q;
+    switch(k){
+    case'ball':return S.peek?.length?'Your next hand is showing now.':'No hand comes after this one.';
+    case'mirror':return S.flipped?'Used for this client.':S.hand.some(id=>all[id].w)?'Ready to use.':'No number in your hand to switch.';
+    case'dice':return S.redrawn?'Used for this client.':'Ready to use.';
+    case'hourglass':return'Lay one card, then you can stop.';
+    case'candle':return'Now +1×.';
+    case'skull':return dim?'You can’t see the target yet.':d>1?`${far}. It breaks if you finish here.`:`${d?far+'. ':''}It’s safe if you finish here.`;
+    case'blind':{const n=4-S.sp.length;return n>0?`The target shows after ${many(n,'more card')}.`:'The target shows now.'}
+    case'lead':return'All your numbers move twice as far now.';
+    case'bell':return`Client ${S.cl+1} of ${per(S)} tonight.`;
+    case'key':return S.sp.length?'Done for this client.':S.hand.some(id=>all[id].m)?'A Major is in your hand.':'Your deck has no Major to draw.';
+    case'thread':{const w=nums.map(c=>c.w>0);if(!w.length)return'No streak yet.';let n=0,gap=0;for(let i=w.length;i--;){if(w[i]===w.at(-1))n++;else if(!gap&&w.slice(0,i).at(-1)===w.at(-1))gap=1;else break}return gap?`Your streak survived a card: ${n} so far.`:`Your streak: ${n} so far.`}
+    case'fork':return`Longest streak so far: ${S.long||0}.`;
+    case'purse':return'Pays if you finish 3 off or closer.';
+    case'lode':return'Now +1×.';case'lode0':return dim?'You can’t see the target yet.':d>3?`${far}. It helps at 3 off or closer.`:d===3?'Now 3 off: this still scores.':`${far}: +1 balance if you finish here.`;
+    case'whet':return`Swords numbers in your hand: ${S.hand.filter(id=>all[id].w&&all[id].s===2).length}.`}
+    return''}
+  const r=S.res;if(own&&r&&['after','won','lost'].includes(S.ph)){if(S.broke===k)return`It broke: you finished ${r.d} off.`;const got=r.L.find(e=>e[6]===k)?.[1];
+    if(got)return`${got} this time.`;
+    switch(k){
+    case'purse':return r.purse?`${many(r.purse,'more lira','more lire')} this time.`:'Nothing this time: the client did not pay.';
+    case'penny':{const n=r.near?cards(S).filter(id=>!all[id].m&&all[id].s===3).length:0;return n?`${many(n,'more lira','more lire')} this time.`:r.near?'Nothing this time: no Pentacles cards.':'Nothing this time: the client did not pay.'}
+    case'lode':return'Nothing this time.';case'lode0':return r.d>3?`Nothing this time: ${r.d} off.`:r.near?'+1 balance this time.':'Nothing this time.';
+    case'bell':return`Client ${S.cl+1} of ${per(S)} tonight.`;
+    case'hourglass':return r.x?'Nothing this time: you laid every card.':'Nothing this time.';
+    case'mirror':case'dice':return'Ready again for the next client.'}
+    if(k==='fork')return S.long>1?'Your streak paid more points this time.':'Nothing this time: no streak.';if(TR[k].p||FRAMES.includes(k))return'Nothing this time.';const l=cards(S).map(id=>all[id]).filter(c=>c.w);
+    switch(k){
+    case'lead':return'Your numbers moved twice as far this time.';
+    case'whet':{const n=l.filter(c=>c.s===2).length;return n?`${many(n,'Swords number')} moved twice as far this time.`:'Nothing this time: no Swords numbers.'}
+    }
+    return'Works again for the next client.'}
+  // Between clients and in the shop, also for one you could buy
+  switch(k){
+  case'box':{const n=own?S.lire:S.lire-TR.box.cost;return n<0?'':own?`Now +${Math.floor(n/N.box)}× for each number.`:`+${Math.floor(n/N.box)}× with the ${many(n,'lira','lire')} you’d have left.`}
+  case'tinder':return`Wands cards in your deck: ${suits[0]}.`;
+  case'cup':return`Cups cards in your deck: ${suits[1]}.`;
+  case'whet':return`Swords numbers in your deck: ${deck.filter(c=>c.w&&c.s===2).length}.`;
+  case'penny':return`Pentacles cards in your deck: ${suits[3]}.`;
+  case'clover':return`Suits in your deck: ${suits.filter(Boolean).length} of 4.`;
+  case'ring':return`Most cards of one suit in your deck: ${Math.max(...suits)}.`;
+  case'cat':return`Dark numbers in your deck: ${deck.filter(c=>c.w<0).length}.`;
+  case'key':return`Majors in your deck: ${deck.filter(c=>c.m).length}.`;
+  case'thread':case'fork':return`Your deck: ${deck.filter(c=>c.w>0).length} light and ${deck.filter(c=>c.w<0).length} dark numbers.`;
+  case'mirror':case'dice':case'hourglass':return own?'Ready for the next client.':''}
+  return own?'Works for every client.':''};
+
+// 9999, 12.4k, 310k, 3.1M: numbers of five digits and more, for a small place
+export const short=v=>{v=Math.round(v);for(const[n,u]of[[1e9,'B'],[1e6,'M'],[1e3,'k']])if(v>=n&&v>=1e4){const q=Math.floor(v/n*10)/10;return(q>=100?Math.floor(q):q)+u}return String(v)};

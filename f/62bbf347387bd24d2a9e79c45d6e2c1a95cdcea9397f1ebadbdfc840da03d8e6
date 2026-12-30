@@ -1,0 +1,28 @@
+#j-over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+#j-tension{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 42%,#0000 34%,#0a0302c4 100%)}
+/* The night's total stands larger while a reading's points fly into it, and a night won lands like a stamp */
+.pts b{transform-origin:0 0}.pts #pts{transition:scale .22s cubic-bezier(.2,.9,.3,1.3);transform-origin:0 0}.pts.jtake #pts{scale:1.15}.pts #quota{display:inline-block}.pts.jtake #quota{translate:.7em}.pts #quota{transition:translate .22s,opacity .22s}
+#panel .won{font-size:2em;line-height:1.1;color:var(--gold)}
+@media(prefers-reduced-motion:reduce){#panel .won{animation:none}.pts #pts,.pts #quota{transition:none}}@media(max-height:500px) and (orientation:landscape){#panel .won{font-size:1.8em}}
+/* While a chain of medals hangs under the reading, the dark and the sum start below it */
+.jchain #dusk{top:calc(var(--foot) + var(--chain) - 14px)!important}.jchain #panel{padding-top:var(--chain)!important;justify-content:flex-start!important}
+/* What a card in hand would add, by the thing it would add to */
+.jlink{position:absolute;z-index:4;transform:translate(-50%,-50%);pointer-events:none;font-size:1.15em;line-height:1;white-space:nowrap;color:var(--cream);text-shadow:var(--dark);animation:j-hit .2s cubic-bezier(.2,1.7,.4,1)}.jlink::before{content:'';position:absolute;z-index:-1;inset:-.35em -.7em;background:radial-gradient(closest-side,#0a0302f0,#0a0302c8 55%,#0a030200)}.jlink.pt{color:var(--gold)}.jlink.cl{color:var(--rose)}.jlink.tm{color:#fff1cc}.jlink[hidden]{display:none}
+/* Why the medal on the scales shows its number */
+.jhit.slim small{white-space:normal;width:4.9em;margin:auto;line-height:1}#panel.jbad .jz{color:var(--rose)}
+.bar.jfull{box-shadow:0 0 14px #ffb84aaa}.bar.jfull i{background:linear-gradient(90deg,#d9ad55,#ffe9b0,#d9ad55);background-size:200% 100%;}@keyframes j-sheen{from{background-position:200% 0}}
+/* What a card just did, written over it */
+.jhit{position:absolute;z-index:5;transform:translate(-50%,-50%);pointer-events:none;font-size:1.7em;line-height:1.05;white-space:nowrap;text-align:center;font-variant-numeric:tabular-nums;animation:j-hit .26s cubic-bezier(.2,1.7,.4,1)}
+.jhit::before{content:'';position:absolute;z-index:-1;inset:-.5em -.8em;background:radial-gradient(closest-side,#0a0302f2,#0a0302d0 55%,#0a030200)}.jhit small{display:block;font-size:.62em;color:var(--cream)}.jhit.pt{color:var(--gold)}.jhit.cl{color:var(--rose)}.jhit.tm{color:#fff1cc;text-shadow:var(--dark),0 0 .5em #ff9a30}.jhit.no{font-size:1.2em}
+.jhit.row{scale:calc(1 + var(--n)*.07);text-shadow:var(--dark),0 0 calc(var(--n)*.12em) #ff9a30}.jhit.row small{color:inherit}
+.tall .jhit{font-size:1.45em}.tall .jhit.why{font-size:1.05em;white-space:normal;width:4.6em}.jhit.off{opacity:0;margin-top:-22px;transition:opacity .2s,margin .2s}@keyframes j-hit{from{transform:translate(-50%,10%) scale(.4);opacity:0}}
+@media(max-height:500px) and (orientation:landscape){.jsum b{font-size:2.3em}#panel .jz{font-size:1.15em}#panel .jz.jdone{font-size:1em}#panel .jcap{min-height:1.2em}}
+@media(prefers-reduced-motion:reduce){.jhit,.jhit.off{animation:none;transition:none}}
+/* the side of a streak: light is warm, dark is blue */
+.jhit.row small b{display:inline-block;font-weight:400;font-size:1.4em;line-height:.8}.jhit.lt{color:#ffe2a0}.jhit.dk{color:#b4c4ff}.jhit.row.dk{text-shadow:var(--dark),0 0 calc(var(--n)*.12em) #4a6cff}.jlink.dk{color:#b4c4ff}
+/* a short phone: two lines of words leave the button on the screen */
+@media(max-height:700px) and (orientation:portrait){.tall #panel p{margin:0}.tall #panel .says{line-height:1.08}.tall #panel:not(.jlive) .jsum b{font-size:3em}}
+/* a card is pointed at: its note is the only one on the table */
+.badge,#labels div{transition:opacity .12s}.aimed :is(.badge,#labels div){opacity:0}
+/* a card that lands counts what it earns, and it grows as light comes in from the cards that cause a bonus */
+.jup{font-size:2.5em;z-index:6;animation:none}.jup div{display:flex;align-items:center;justify-content:center;gap:.16em}.jup span{display:inline-block}.jup .jx{color:#ffc09a;text-shadow:var(--dark),0 0 .45em #ff5a20}.jup [hidden]{display:none}.jup.jsm{font-size:2em}.tall .jup{font-size:2em}.tall .jup.jsm{font-size:1.5em}.jhit[hidden]{display:none}

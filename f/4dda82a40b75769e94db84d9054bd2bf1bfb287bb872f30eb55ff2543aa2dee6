@@ -1,0 +1,79 @@
+// Your lire as silver coins, in a pile on the table and, in the shop, on the counter. A client's coins slide in along the table one by one, and what you spend flies to what you buy.
+// The number beside the pile is the game's own #lire button. It counts with the coins, and opens the note on how lire are earned.
+// Tells: coin.land {n: which of its payment, from 0, of: how many, x,y,z, hard: 1, or less for the second bounce} coin.go {n, of} as one leaves, and coin.slide {n, of, x, d: seconds along the table} as a client's coin sets out.
+import {COST,PAY,TR} from '../rules.js';
+const PAYZ=-.35,R=.25,TH=.058,MOST=60,GAP=.13,$=q=>document.querySelector(q);
+export default async ctx=>{ctx.coins=true;// the sounds then wait for coin.land and coin.go
+  const{T,scene,on,emit,room,stage}=ctx,still=ctx.still,S=()=>ctx.state();
+  // ---- One coin: struck silver with a rounded rim, a sun on one side, a moon on the other and a milled edge. Relief, finish and wear are in the trinkets' pictures ----
+  const shape=()=>{const P=[],N=[],U=[],I=[],K=44,h=TH/2,cell=(i,x,y)=>{const q=2048;return[((i%5)*q/5+x)/q,1-(Math.floor(i/5)*q/5+y)/q]};
+    // radius, height, and which way the metal faces there: [out, up]
+    const line=[[0,h-.006,0,1],[R*.86,h-.006,0,1],[R*.885,h-.003,-.45,.9],[R*.905,h,0,1],[R*.95,h,.1,1],[R*.985,h-.004,.6,.8],[R,h-.010,.95,.3]];
+    for(const s of[1,-1]){const at=P.length/3,c=s>0?[23,205,205,200]:[24,175,175,170];for(const[r,y,o,u]of line){const l=Math.hypot(o,u);for(let i=0;i<=K;i++){const t=i/K*Math.PI*2,x=Math.cos(t),z=Math.sin(t);P.push(r*x,s*y,r*z);N.push(x*o/l,s*u/l,z*o/l);U.push(...cell(c[0],c[1]+c[3]*x*r/R,c[2]+c[3]*z*r/R*s))}}
+      for(let j=0;j<line.length-1;j++)for(let i=0;i<K;i++){const q=at+j*(K+1)+i,n=q+K+1;s>0?I.push(q,q+1,n,n,q+1,n+1):I.push(q,n,q+1,q+1,n,n+1)}}
+    // the edge: the milled strip goes round it twice
+    for(let i=0;i<K;i++){const e=P.length/3,half=K/2;for(const[k,y]of[[0,1],[1,1],[0,-1],[1,-1]]){const t=(i+k)/K*Math.PI*2,x=Math.cos(t),z=Math.sin(t);P.push(R*x,y*(h-.010),R*z);N.push(x,0,z);U.push(...cell(24,2+405*(i%half+1-k)/half,y>0?355:403))}I.push(e,e+1,e+2,e+2,e+1,e+3)}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(P),3));g.setAttribute('normal',new T.BufferAttribute(new Float32Array(N),3));g.setAttribute('uv',new T.BufferAttribute(new Float32Array(U),2));g.setIndex(I);return g};
+  const skin=room.metal,geo=shape(),mat=new T.MeshStandardMaterial({map:skin.map,roughnessMap:skin.roughnessMap,metalnessMap:skin.metalnessMap,normalMap:skin.normalMap,roughness:1.05,metalness:.78,emissive:'#747a86',emissiveIntensity:.2,envMapIntensity:2.1});
+  // ---- Where each coin of the pile lies: every new one takes the lowest place near the middle ----
+  const rest=[],LEAN={5:[.1,.5,1.05,.25],15:[-.52,.36,.7,-.5,1],24:[.62,.4,.88,.5],38:[-.2,.68,.72,-.3,1]};{let s=11;const f=()=>(s=s*16807%2147483647)/2147483647;
+    for(let i=0;i<MOST;i++){const prop=LEAN[i];if(prop){const[x,z,a,turn,back]=prop;rest.push({x,y:R*Math.sin(a)+TH/2*Math.cos(a)-TH/2,z,rx:a+(back?Math.PI:0),ry:turn,rz:0,up:1});continue}let best=null;for(let q=0;q<26;q++){const a=f()*6.283,d=Math.sqrt(f())*(.2+.36*Math.sqrt(i/MOST)),x=Math.cos(a)*d*1.25,z=Math.sin(a)*d*.8;let y=0,px=0,pz=0;for(const o of rest){if(o.up){if(Math.abs(o.x-x)<R*1.7&&z>o.z-R*1.25)y=9;continue}const e=Math.hypot(o.x-x,o.z-z);if(e<R*1.55&&o.y+TH>y){y=o.y+TH;px=o.x-x;pz=o.z-z}}const c=y*2.1+d*.55+(y?Math.max(0,Math.hypot(px,pz)-R*.45)*14:0);if(!best||c<best.c)best={x,y,z,px,pz,c}}
+      const lean=best.y?.75:.0,lay=i%5===3&&best.y&&Math.hypot(best.px,best.pz)<R*.4;rest.push({x:best.x,y:best.y+(lay?.03:0),z:best.z,rx:(best.pz*-lean)+(f()-.5)*.16+(lay?.16:0),ry:f()*6.28,rz:(best.px*lean)+(f()-.5)*.16})}}
+  const coins=[],root=new T.Group(),twin=new T.Group();scene.add(root);twin.visible=false;/* light.py */const foot=room.foot(.6);foot.position.set(.12,.008,.1);root.add(foot);
+  // A place on the table or the counter. s: size, up: the number stands over the pile, else under it
+  const SPOT={wide:[4.28,-2.05,1.55,1],tall:[3.12,-3.0,2.5,.82]};
+  const inShop=()=>S()?.ph==='shop'&&room.place==='shop';
+  const spot=()=>{const tall=ctx.layout().table<-2.5;if(inShop()){const q=room.spots?.();if(q?.coins)return q.coins}return SPOT[tall?'tall':'wide']};
+  const top=()=>{let y=0;for(const c of coins)if(!c.fly)y=Math.max(y,rest[Math.min(c.i,MOST-1)].y+(rest[Math.min(c.i,MOST-1)].up?.1:0));return y};
+  // ---- Coins in the air ----
+  let have=0,seen=null,was=null,here='',dest=null,shown='';const queue=[];
+  const add=i=>{const o=new T.Mesh(geo,mat);o.castShadow=o.receiveShadow=true;root.add(o);const c={o,i,hop:0};coins.push(c);return c};
+  const lie=c=>{const r=rest[Math.min(c.i,MOST-1)];c.o.position.set(r.x,r.y+TH/2+.045*Math.sin(Math.min(1,c.hop)*Math.PI),r.z);c.o.rotation.set(r.rx,r.ry,r.rz)};
+  const snap=()=>{queue.length=0;for(const c of coins)root.remove(c.o);coins.length=0;have=S()?.lire||0;for(let i=0;i<Math.min(have,MOST);i++)lie(add(i))};
+  const local=p=>[(p[0]-root.position.x)/root.scale.x,(p[1]-root.position.y)/root.scale.x,(p[2]-root.position.z)/root.scale.x];
+  const label=(p,t)=>{if(still)return;const e=document.createElement('p'),[x,y]=ctx.toScreen(...p);e.className='coinsay';e.innerHTML=t;e.style.left=x+'px';e.style.top=y+'px';stage.append(e);const w=stage.clientWidth,b=e.offsetWidth/2;const X=Math.max(b+6,Math.min(w-b-6,x)),H=e.offsetHeight+2;let Y=y;e.style.left=X+'px';const near=[...document.querySelectorAll('.coinsay')].filter(o=>o!==e&&Math.abs(parseFloat(o.style.left)-X)<b+o.offsetWidth/2),q=el.hidden?null:el.firstElementChild?.getBoundingClientRect(),g=stage.getBoundingClientRect(),tallest=n=>{let m=.34;for(let i=0;i<Math.min(n,MOST);i++)m=Math.max(m,(rest[i].y+(rest[i].up?.1:0)+TH)*spot()[3]);return m},[sx,sy,sz]=spot(),grow=stage.classList.contains('tall')?0:Math.max(0,ctx.toScreen(sx,sy+Math.max(.34,(top()+TH)*spot()[3]),sz)[1]-ctx.toScreen(sx,sy+tallest(have+queue.length+1),sz)[1]),num=q&&q.right-g.left>X-b-6&&q.left-g.left<X+b+6?[q.top-g.top-8-grow,q.bottom-g.top+10]:null;/* the number beside the pile stays free, also where it rises to as the pile grows */for(let i=1;i<14&&(Y<H+44||num&&Y>num[0]&&Y-H<num[1]||near.some(o=>{const t=parseFloat(o.style.top);return Y>t-o.offsetHeight-8&&Y-H<t+6}));i++)Y=num&&y>num[0]-2*H?y-i*H/2:y+(i%2?-1:1)*Math.ceil(i/2)*H;e.style.top=Y+'px';setTimeout(()=>e.remove(),2100)};
+  // n coins from place p, for the reason given
+  const pay=(n,p,why,wait)=>{for(let i=0;i<n;i++)queue.push({t:wait+i*GAP,p,i,of:n,why:i?'':why});return wait+n*GAP+.12};
+  const payer=()=>{const l=ctx.layout(),tall=l.table<-2.5,[x,y,z]=spot(),p=tall?[4.6,y,z+.25]:[l.client[0]-.35,y,l.client[3]+PAYZ];p.slide=1;return p};
+  // A frame that fires gives its lire there and then: they leave the frame while the rest of the payment waits for lire.pay. early: how many of this result's have left. A reading that a client's rule voids gives none
+  let early=0,early_=null;const fresh=r=>{if(early_!==r){early_=r;early=0}};
+  on('fire.hit',({slot,n:nth,again})=>{const s=S(),r=s.res;if(again||slot<0||still||!r||seen===r)return;fresh(r);const e=r.fire?.[nth-1];if(!e?.lire||!r.fired)return;const n=Math.min(e.lire,r.pay-early);if(n<1)return;const[x,y,k]=ctx.layout().frame(slot);early+=n;for(let i=0;i<n;i++)queue.push({t:.08+i*GAP,p:[x,y-.75*k,-2.3],i,of:n,why:''})});
+  on('lire.pay',()=>{const s=S(),r=s.res;if(!r||seen===r)return;seen=r;fresh(r);const all=r.pay+(r.night||0)-early;if(still||have+queue.length+all!==s.lire)return snap();
+    let left=early;const less=n=>{const k=Math.min(n,left);left-=k;return n-k},coin=r.coin||0,penny=r.pay-(r.fired||0)-coin-(r.knight||0),purse=less(r.purse||0),base=less((r.fired||0)-(r.purse||0)),knight=less(r.knight||0),from=k=>{const q=ctx.trinket(k);return q?[q.x,q.y+.4*q.s,q.z+.3]:payer()},em=n=>`+${n}`;let t=.3;
+    if(base)t=pay(base,payer(),`${r.d?r.d+' off':'On the target'} <em class="li">${em(base)}</em>`,t);if(purse)t=pay(purse,from('purse'),`${TR.purse.n} <em class="li">${em(purse)}</em>`,t);if(penny>0)t=pay(penny,from('penny'),`${TR.penny.n} <em class="li">${em(penny)}</em>`,t);if(coin)t=pay(coin,payer(),`${ctx.sym(r.L.find(l=>l[8]?.kind==='lire')?.[0]||'Three Pentacles')} <em class="li">${em(coin)}</em>`,t);if(knight)t=pay(knight,payer(),`${ctx.sym('Knight of Pentacles')} <em class="li">${em(knight)}</em>`,t);if(r.night)pay(r.night,payer(),`Night won <em class="li">${em(r.night)}</em>`,t+.15)});
+  // What is bought or sold, and where it stands
+  const at=q=>q&&[q[0],q[1]+(q[3]||1)*.4,q[2]+.2],W=()=>room.spots?.()||{};
+  on('shop.buy',d=>{dest=at((d.kind==='tr'?W().sale:W().cards)?.[d.i])});on('shop.roll',()=>{dest=at(W().bell)});on('shop.cut',()=>{dest=at(W().brazier)});on('shop.sell',()=>{dest=at(W().own?.[1])});
+  const thump=()=>{const e=$('#lire');e.classList.remove('thump');void e.offsetWidth;e.classList.add('thump')};
+  const land=(c,q)=>{c.fly=null;for(const o of coins)if(o!==c&&!o.fly)o.hop=Math.max(o.hop,1-.12*Math.abs(o.i-c.i));const p=new T.Vector3();c.o.getWorldPosition(p);emit('coin.land',{n:q.i,of:q.of,x:p.x,y:p.y,z:p.z,hard:1});};
+  // The pile you turn away from stays, as a copy, and the one you turn to stands in that half of the room
+  let last=null;const half=p=>p==='shop'&&room.turn?.side||scene,leave=to=>{while(twin.children.length)twin.remove(twin.children[0]);for(const c of coins)if(!c.fly){const o=new T.Mesh(geo,mat);o.castShadow=o.receiveShadow=true;o.position.copy(c.o.position);o.rotation.copy(c.o.rotation);twin.add(o)}if(last){twin.position.set(last[0],last[1],last[2]);twin.scale.setScalar(last[3])}half(here).add(twin);half(to).add(root)};
+  const update=dt=>{const s=S();if(!s)return;dt=Math.min(dt,.05);const[x,y,z,k]=spot(),place=inShop()?'shop':'table';root.position.set(x,y,z);root.scale.setScalar(k);root.visible=true;/* what lies on the table stays there */foot.visible=coins.some(c=>!c.fly);
+    if(s!==was){was=s;seen=s.res;snap()}if(place!==here){for(const e of document.querySelectorAll('.coinsay'))e.remove();if(here&&room.turn)leave(place);here=place;if(have!==s.lire&&!queue.length)snap()}last=[x,y,z,k];twin.visible=!!room.turn?.on;
+    // A client's pay is in the rules before it is told: it waits for lire.pay
+    const wait=s.res&&seen!==s.res&&['after','won','lost'].includes(s.ph)?(s.res.pay||0)+(s.res.night||0)-(early_===s.res?early:0):0,want=s.lire-wait;
+    if(!queue.length){if(want>have&&!coins.some(c=>c.fly)){if(still||!dest)snap();else{const n=want-have;pay(n,dest,'',0)}dest=null}
+      else if(want<have){const n=have-want;have=want;if(still||!dest)snap();else{const l=coins.filter(c=>!c.out).slice(-n).reverse(),to=dest;l.forEach((c,i)=>{c.out=1;c.fly={t:-i*.07,d:.44,a:null,b:to,out:1,i,of:l.length}});}dest=null}}
+    for(let i=queue.length;i--;){const q=queue[i];q.t-=dt;if(q.t>0)continue;queue.splice(i,1);const n=have++,c=n<MOST?add(n):{o:new T.Mesh(geo,mat),i:MOST-1,hop:0,spare:1};if(c.spare){root.add(c.o);coins.push(c)}if(0)label(q.p.slide?[Math.min(q.p[0],x+1.05*k),y+1.15,z]:[q.p[0],q.p[1]+.9,q.p[2]],q.why);c.fly={t:0,d:q.p.slide?.64:.5+.05*Math.sin(n*7),slide:q.p.slide,a:local(q.p),q,sx:9+3*Math.sin(n*3),sz:7*Math.cos(n*5)};c.o.position.set(...c.fly.a);if(q.p.slide)emit('coin.slide',{n:q.i,of:q.of,x:q.p[0],d:.4})}
+    for(let i=coins.length;i--;){const c=coins[i],f=c.fly;if(!f){if(c.hop>0){c.hop=Math.max(0,c.hop-dt*6)}lie(c);continue}
+      f.t+=dt;if(f.t<0){lie(c);continue}const u=Math.min(1,f.t/f.d),r=rest[Math.min(c.i,MOST-1)];
+      if(f.out){if(!f.a){f.a=[c.o.position.x,c.o.position.y,c.o.position.z];f.b=local(f.b);emit('coin.go',{n:f.i,of:f.of})}const h=1.1;c.o.position.set(f.a[0]+(f.b[0]-f.a[0])*u,f.a[1]+(f.b[1]-f.a[1])*u+h*4*u*(1-u),f.a[2]+(f.b[2]-f.a[2])*u+.5*Math.sin(u*Math.PI));c.o.rotation.x+=dt*13;c.o.rotation.z+=dt*5;c.o.scale.setScalar(u>.8?Math.max(.01,1-(u-.8)*4.6):1);if(u>=1){root.remove(c.o);coins.splice(i,1)}continue}
+      // along the table, slowing down, then a hop onto the pile
+      if(f.slide&&!f.hit&&u<1){const S1=.62,m=[.62+.05*Math.sin(f.q.i*5),TH/2,Math.max(.3,r.z)+.08];if(u<S1){const e=1-(1-u/S1)**1.8;c.o.position.set(f.a[0]+(m[0]-f.a[0])*e,TH/2,f.a[2]+(m[2]-f.a[2])*e);c.o.rotation.set(0,f.sx*.35*(1-e)+r.ry,0)}
+        else{const v=(u-S1)/(1-S1),h=.16+.35*r.y;c.o.position.set(m[0]+(r.x-m[0])*v,m[1]+(r.y+TH/2-m[1])*v+h*4*v*(1-v),m[2]+(r.z-m[2])*v);c.o.rotation.set(r.rx*v+.5*Math.sin(v*Math.PI),r.ry,r.rz*v+.7*Math.sin(v*Math.PI))}continue}
+      // from a trinket: up, then down hard. Both end with one small second bounce
+      if(!f.hit){const e=u*u*.35+u*.65,h=.75;c.o.position.set(f.a[0]+(r.x-f.a[0])*e,f.a[1]+(r.y+TH/2-f.a[1])*u+h*4*u*(1-u),f.a[2]+(r.z-f.a[2])*e);c.o.rotation.set(r.rx+f.sx*(1-u),r.ry,r.rz+f.sz*(1-u));if(u>=1){f.hit=1;f.t=0;f.d=.17;const q=f.q;land(c,q);if(c.spare){root.remove(c.o);coins.splice(i,1);continue}c.fly=f}}
+      else{c.o.position.set(r.x,r.y+TH/2+.13*4*u*(1-u),r.z);c.o.rotation.set(r.rx+.35*Math.sin(u*Math.PI),r.ry,r.rz+.25*Math.sin(u*Math.PI));if(u>=1){c.fly=null;emit('coin.land',{n:f.q.i,of:f.q.of,x,y,z,hard:.3})}}}
+    number()};
+  // ---- The number ----
+  {const q=document.createElement('style');q.textContent=`#lire.bypile{position:absolute;left:0;top:0;z-index:3;box-sizing:content-box;min-height:0;min-width:0;text-align:center;white-space:nowrap;pointer-events:auto}#lire.bypile em{display:block}#lire[hidden]{display:none}.tall #lire.bypile{margin:0;font-size:1.1em;line-height:1}.shopping #lire.bypile{visibility:visible}#lire.thump em{animation:thump .22s}@keyframes thump{35%{scale:1.22}}.coinsay{position:absolute;margin:0;z-index:3;translate:-50% -100%;white-space:nowrap;font-size:1.25em;line-height:1.1;pointer-events:none;text-shadow:var(--dark,0 0 4px #000);animation:coinsay 2.1s both}@keyframes coinsay{0%{opacity:0;transform:translateY(.6em)}12%,75%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-.5em)}}`;document.head.append(q)}
+  const el=$('#lire');stage.append(el);el.classList.add('bypile');
+  // the number's size on the page: measured again only when it, the stage or the letters change
+  let sized='',sizes=[0,0];document.fonts?.addEventListener('loadingdone',()=>{sized=''});const measured=(em,t)=>{const k=t+'|'+(ctx.size?.()||'')+'|'+stage.className;if(k!==sized||!sizes[0]){sizes=[em.offsetWidth,em.offsetHeight];sized=k}return sizes};
+  let box='';const number=()=>{const s=S(),on=!$('#hud').hidden;el.hidden=!on;if(!on)return;const flying=coins.filter(c=>c.fly&&!c.fly.hit&&!c.fly.out).length,n=have-flying,w0=`${n} ${n===1?'lira':'lire'}`,few=stage.classList.contains('tall'),t=few?`<em class="li" aria-label="${w0}">${n}</em>`:ctx.lire(n);if(t!==shown||el.textContent!==(few?`${n}`:w0)){shown=t;el.innerHTML=t}
+    const tall=stage.classList.contains('tall'),[x,y,z,k]=spot(),h=(top()+TH)*k,shop=tall&&(inShop()||s.ph==='gain'),W=ctx.size?+ctx.size().split(' ')[0]:stage.clientWidth,em=el.firstElementChild,[w,tH]=measured(em,t),[px,foot]=ctx.toScreen(x,y,z+.3),[,head]=ctx.toScreen(x,y+Math.max(h,.34),z),wide=Math.abs(ctx.toScreen(x+.66*k,y,z+.2)[0]-ctx.toScreen(x,y,z+.2)[0]);
+    // where the word goes, and the box that takes in the pile too
+    let a,b;if(shop){a=px-w/2;b=foot+3}else if(tall){a=px-wide-w-1;b=foot-tH*.95}else{a=Math.min(W-w-4,px-w/2);b=head-tH-7}
+    const L0=Math.max(0,Math.min(a-5,px-(tall&&!shop?wide:wide*.8))),R0=Math.min(W,Math.max(a+w+5,px+wide*.8)),T0=Math.min(b-3,head-2),B0=Math.max(b+tH+3,foot,T0+40),pad=[b-T0,R0-a-w,B0-b-tH,a-L0].map(v=>Math.max(0,Math.round(v))+'px').join(' ');
+    if(pad!==box){box=pad;el.style.padding=pad}el.style.transform=`translate(${Math.round(L0)}px,${Math.round(T0)}px)`};
+  return{warm:()=>{const o=new T.Mesh(geo,mat);o.castShadow=o.receiveShadow=true;return[o]},update,camera:number,get have(){return have},snap}};
