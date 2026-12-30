@@ -1,0 +1,303 @@
+// Crossed Majors. A Major crossed with a card of a suit gives up its own effect for one of these: 22 Majors by 4 suits, 88 in all. The Major sets the theme. Each suit does something of its own, and none of the four is a version of what the Major does uncrossed. In a card, c.m is the Major, c.s the suit and c.y says it is crossed; the card that crosses it, in c.y, doesn't change the effect, but the Major counts as that card's number too. A Major without them is uncrossed, which is rare, and has its effect in rules.js.
+// The scales are the only multiplier. A crossed Major gives scale cards points, or lets one score again, or makes numbers grow for the run, or sends another Major again, or pays lire, or changes how you lay.
+// t: the text. l: the same in a few words, [kind, large, small, on the wall]. go(S,id) runs once and gives back the points it added. now: a line about where it stands.
+// re(S,id): the ids of the Majors that go again because of it, one entry for each time.
+// These change how you lay: still(S,c) the card c doesn't move the scales, pull(S,last) how much closer to the target a number ends, slack how far off counts as on it, need(S,c) after laying c: [test, how many] of the next hand, first1 a first hand of one card, less smaller hands, wrap past 15 to the other end, back a destroyed card returns, toll lire for a destroyed card, echo lire for a Major that goes again, sees the next hand shows, veil the target hides until 3 cards lie, more(S,last) cards more in a hand, far(S) how many times as far the next number moves, keep the hand stays, aim the last number moves toward the target.
+// cnt(S,c,id): whether it counts the card c, on the table or hung. For the picture, which lights the cards it counts.
+// rules.js hands its helpers over with use(), so that neither file has to wait for the other.
+import {CARDS} from './faces.js';
+let H;export const use=h=>{H=h};
+// What a card is worth: its number with what it has grown by. Highest, lowest, higher and lower go by this. Everything else goes by face, the number printed on it, which never changes: equal, odd, even, 3 or less, 6 or more.
+// CROSS: the card that crosses each of the 88, wands, cups, swords, pentacles. No Major has a number that would meet its own condition alone.
+export const CROSS=Object.fromEntries(`fool 3675|magician 8118|priestess 2227|empress 4361|emperor 4484|hierophant 6656|lovers 4232|chariot 8865|strength 7517|hermit 7844|wheel 5671|justice 5422|hanged 7447|death 3555|temperance 5162|devil 6484|tower 8555|star 2118|moon 7876|sun 6331|judgement 3246|world 2328`.split('|').map(t=>t.split(' ')).map(([m,l])=>[m,[...l].map(Number)]));
+// TITLES: what each of the 88 is called, wands, cups, swords, pentacles. The strips on the cards are drawn from the same list, in art/names.webp.
+export const TITLES=Object.fromEntries(`
+fool|Beginner’s Luck|First Crush|The Knife Juggler|Flat Broke
+magician|Bag of Tricks|The Shell Game|Sleight of Hand|The Encore
+priestess|Second Sight|Déjà Vu|Blind Faith|The Twin Pillars
+empress|Green Shoots|Cornucopia|Queen Bee|The Golden Goose
+emperor|The Royal Court|Royal Pardon|Pulling Rank|The Taxman
+hierophant|Call and Response|Higher Calling|The Procession|Passing the Plate
+lovers|Opposites Attract|Double Date|Crime of Passion|Married for Money
+chariot|Burning Rubber|Full Steam Ahead|Round the Bend|The Gravy Train
+strength|Feeding the Fire|Liquid Courage|Thin the Herd|The Prize Bull
+hermit|The Lone Wolf|Hidden Depths|Travelling Light|The Miser
+wheel|Luck of the Draw|The Regulars|The Knife Wheel|The Jackpot
+justice|Trial by Fire|Equal Measures|An Eye for an Eye|The Loophole
+hanged|The Underdog|Treading Water|Cut the Rope|Loose Change
+death|Slash and Burn|The Wake|The Guillotine|Pay the Ferryman
+temperance|Hot and Cold|The Overflow|Small Mercies|Pennies Add Up
+devil|Money to Burn|Poisoned Chalice|Pound of Flesh|The Loan Shark
+tower|Lightning Strike|The Waterfall|Last One Standing|Boom and Bust
+star|The Comeback|The Big Dipper|Bullseye|Small Wonder
+moon|Midnight Oil|Moonshine|Long Shadows|The Night Shift
+sun|Heat Wave|Rise and Shine|Scorched Earth|Golden Hour
+judgement|From the Ashes|Last Orders|The Final Cut|The Curtain Call
+world|The Grand Tour|Old Friends|Call to Arms|The Grand Bazaar`.trim().split('\n').map(l=>l.split('|')).map(([m,...l])=>[m,l]));
+export const crossWith=(m,s)=>({s,w:(s<2?1:-1)*CROSS[m][s]});
+// A crossed Major as the number that crosses it. It is counted as that, and never earns points, grows or is picked as a highest or lowest.
+export const asNum=c=>c.m&&!c.r&&c.y?.w?{...c,w:c.y.w,up:0}:c;
+export const marks=S=>H.inPlay(S).filter(i=>S.all[i].m&&asNum(S.all[i]).w);
+export const num=c=>Math.abs(c.w||0)+(c.w?c.up||0:0),face=c=>Math.abs(c.w||0);
+// all: the scale cards that can earn points, numbers and face cards. nums: the numbers. lift gives points, again lets cards score again what they have so far.
+const all=S=>H.here(S).filter(id=>!S.all[id].m),nums=S=>all(S).filter(id=>S.all[id].w),n=(S,id)=>num(S.all[id]),f_=(S,id)=>face(S.all[id]),lit=(S,id)=>S.all[id].w>0,/* the played ones that can earn points: the scale cards, then the pinned number and face cards */pl=S=>[...all(S),...H.onWall(S)],got=(S,i)=>S.worth[i]||0,P=(S,k,l=pl(S))=>H.lift(S,k,l),again=(S,l)=>H.again(S,l);
+const low=(S,l=nums(S))=>l.toSorted((a,b)=>n(S,a)-n(S,b))[0],high=(S,l=nums(S))=>l.toSorted((a,b)=>n(S,b)-n(S,a))[0],last=S=>all(S).at(-1),first=S=>all(S)[0],some=(...l)=>l.filter(Boolean);
+const kin=(S,a,b)=>S.all[a].s===S.all[b].s||H.wild(S);
+const pay=(S,k)=>{S.coined=(S.coined||0)+k;return 0},kill=(S,l)=>l.filter(id=>id&&H.destroy(S,id)),but=(S,...l)=>pl(S).filter(i=>!l.includes(i)),purse=S=>Math.max(0,(S.lire||0)+(S.coined||0));
+// Numbers that grow for good. S.grew notes it for the picture: [id, how much].
+const grow=(S,k,l)=>{S.all={...S.all};S.grew=[...S.grew||[]];for(const i of l)if(i&&S.all[i]?.w){S.all[i]={...S.all[i],up:(S.all[i].up||0)+k};S.grew.push([i,k])}return 0};
+const lucky=(S,id,k)=>{const x=Math.sin(S.nt*51.7+S.cl*23.3+(S.aim||0)*7.9+(id||0)*13.1)*9631.7;return Math.floor((x-Math.floor(x))*(k+1))};
+const four=S=>H.kinds(S)>3,sides=S=>H.crossers(S),far=S=>H.reached(S),on=S=>!H.off(S),empty=S=>S.slots.filter(i=>!i).length;
+// The longest streak on the table, first to last
+const streak=S=>{if(H.smooth(S))return nums(S);let b=[],l=[];for(const i of H.cards(S).filter(i=>S.all[i].w)){l=l.length&&lit(S,l[0])===lit(S,i)?[...l,i]:[i];if(l.length>b.length)b=l}return b};
+// Cards laid after one of the other side
+const turns=S=>{const l=nums(S);return l.filter((i,k)=>k&&lit(S,l[k-1])!==lit(S,i))},swap=S=>nums(S).length>2&&turns(S).length===nums(S).length-1;
+const twins=S=>H.twins(S);
+// Number and face cards hung or on the table that pass f, and how many of the suit s there are.
+const pn=S=>[...nums(S),...H.onWall(S).filter(i=>S.all[i].w)],five=f=>({cnt:(S,c)=>c.w&&f(c)}),of5=(S,f)=>count(S,c=>c.w&&f(c))>4,odds=(S,o)=>count(S,c=>c.w&&Math.abs(c.w)%2===o),even5=S=>odds(S,0)>4?0:odds(S,1)>4?1:-1,ups=(S,f)=>pn(S).filter(i=>f(S.all[i])),count=(S,f)=>[...all(S),...H.onWall(S)].filter(i=>f(S.all[i])).reduce((a,i)=>a+H.twice(S,i),0)+marks(S).filter(i=>f(asNum(S.all[i]))).length,of=s=>({now:S=>S.ph==='play'&&H.tellSuit(S,s),cnt:(S,c)=>H.fits(S,c,s)}),suit=(S,s)=>H.laidOf(S,s);
+const lone=S=>H.wild(S)?[]:pl(S).filter((i,k,l)=>l.filter(j=>S.all[j].s===S.all[i].s).length===1),odd=S=>[true,false].map(g=>nums(S).filter(i=>lit(S,i)===g)).filter(l=>l.length===1).flat();
+const landed=S=>nums(S).filter(i=>S.at[i]===S.goal),lights=S=>nums(S).filter(i=>lit(S,i));
+// The nearest Major on that side of it on the wall. Number cards, face cards and empty slots in between don't matter.
+const at=(S,id,d)=>{const u=H.up(S),i=u.indexOf(id);if(i>=0)for(let j=i+d;j>=0&&j<u.length;j+=d)if(u[j]&&S.all[u[j]].m)return[u[j]];return[]},/* k for each n of them */per=(n,k,l)=>Array(Math.floor(n/k)).fill(l).flat(),L=(S,id)=>at(S,id,-1),LEFT='the Major on its left goes again',S1='Your first hand is 1 card.\n',S3='Numbers of 3 or less don’t move the scales.\n',S15='Go past 15: you come out at the other end.\n';
+const small=(S,c)=>c.w&&face(c)<4,tiny=S=>nums(S).filter(i=>f_(S,i)<4);
+const c=(t,l,o)=>({t,l,...o});
+export const V={}; // the amounts, by Major and suit, so that tests can turn them
+const v=(k,d)=>V[k]??=d;
+const pts=(k,d,t,l,f,o)=>{v(k,d);const e={go:(S,id)=>f(S,V[k],id),...o};Object.defineProperty(e,'t',{enumerable:true,get:()=>t.replaceAll('#',V[k])});Object.defineProperty(e,'l',{enumerable:true,get:()=>l.map(x=>x.replaceAll('#',V[k]))});return e};
+// More words for the effects below: clients read for this run, face cards in play, steps the scales moved, the highest number left in the hand and the highest destroyed this run, Majors owned, suits in the slots, numbers higher (g 1) or lower (g -1) than the one before.
+const met=S=>S.read??Math.max(0,S.nt*3+S.cl),court=S=>H.inPlay(S).filter(i=>(S.all[i].e||S.all[i].r||S.all[i].y?.e)&&!S.burnt?.includes(i)).reduce((a,i)=>a+H.twice(S,i),0),steps=S=>S.path.slice(1).reduce((a,v,i)=>{const d=Math.abs(v-S.path[i]);return a+(S.round&&d>16?31-d:d)},0),best=(S,l)=>Math.max(0,...l.map(i=>S.all[i]?num(S.all[i]):0)),kept=S=>best(S,S.hand||[]),grave=S=>best(S,S.ash||[]);
+const owned=S=>S.deck.filter(i=>S.all[i].m).length,walls=S=>H.wild(S)&&H.onWall(S).length?4:new Set(H.up(S).filter(i=>i&&S.all[i].s>=0).map(i=>S.all[i].s)).size,step=(S,g)=>nums(S).filter((i,j,l)=>j&&(n(S,i)-n(S,l[j-1]))*g>0),missed=S=>met(S)>0&&!S.streak;
+export const X={
+fool:{
+w:c(S1+'It scores 4 times.',['p','Scores 4 times','your first card, from a hand of 1','First 4 times'],{first1:1,go:S=>times(S,4,some(first(S)))}),
+c:pts('fool.c',24,'Each played card: +# points.\n2 less for each client you have read for this run.',['p','+# points','each, 2 less after each client','+#, shrinks'],(S,k)=>P(S,Math.max(0,k-2*met(S))),{now:S=>`Now +${Math.max(0,V['fool.c']-2*met(S))}.`}),
+s:pts('fool.s',9,'Destroy a scale card at random.\nIf you do: each other played card +# points for each played Swords card.',['p','+# points','each a played Sword. Destroys one at random','+# a Sword'],(S,k,id)=>{const l=all(S),a=l[lucky(S,id,l.length-1)],x=suit(S,2);return kill(S,[a]).length?P(S,k*x,but(S,a)):0},of(2)),
+p:pts('fool.p',24,'You have 2 lire or less: each played card +# points.',['p','+# points','each, if you have 2 lire or less','Broke: +#'],(S,k)=>purse(S)<3?P(S,k):0)},
+magician:{
+w:pts('magician.w',8,'Each played card: +# points for each trinket you have.',['p','+# points','each, for each trinket you have','+# a trinket'],(S,k)=>P(S,k*(S.tr||[]).length),{now:S=>`Now +${V['magician.w']*(S.tr||[]).length}.`}),
+c:c(`You have a played face card: ${LEFT}.`,['n','Goes again','the Major on its left, with a face card','Face: again'],{cnt:(S,c)=>!!c.e,re:(S,id)=>court(S)?L(S,id):[]}),
+s:c('Your last number moves the scales toward the target, light or dark.',['n','To the target','is where your last number moves','Last to target'],{aim:1}),
+p:pts('magician.p',2,'Each time a Major went again for this client: each played card grows by # points for the run.',['p','Grows by #','each played card, per Major sent again','Again: grow #'],(S,k)=>S.agains?grow(S,k*S.agains,pn(S)):0)},
+priestess:{
+w:pts('priestess.w',8,'You see your next hand.\nEach played card: +# points.',['p','+# points','each, and you see your next hand','+#, look ahead'],(S,k)=>P(S,k),{sees:1}),
+c:pts('priestess.c',16,'Your next hand has the number you just laid, if you own another.\nEach played card with a played equal: +# points.',['p','+# points','for played equals. Hands bring them','Equal +#'],(S,k)=>P(S,k,twins(S)),{cnt:(S,c)=>twins(S).some(i=>i!==c.id&&f_(S,i)===face(c)),need:(S,q)=>q.w?[k=>k.w&&face(k)===face(q),1]:0}),
+s:pts('priestess.s',20,'The target is hidden until you have laid 3 cards.\nEach played card: +# points.',['p','+# points','each, but the target is hidden','+#, no target'],(S,k)=>P(S,k),{veil:1}),
+p:c('Your first and last scale numbers are one light, one dark: the Major on its right goes again.',['n','Goes again','the one on its right, light and dark ends','Ends: again'],{re:(S,id)=>(l=>l.length>1&&lit(S,l[0])!==lit(S,l.at(-1)))(nums(S))?at(S,id,1):[]})},
+empress:{
+w:pts('empress.w',3,'Each played card of 3 or less grows by # points for the run.',['p','Grows by #','each played card of 3 or less','3 down grow #'],(S,k)=>grow(S,k,ups(S,c=>Math.abs(c.w)<4)),{cnt:(S,c)=>c.w&&Math.abs(c.w)<4}),
+c:pts('empress.c',8,'Your hands have 1 more card.\nEach played card: +# points.',['p','+# points','each, and hands have 1 more card','+#, more hand'],(S,k)=>P(S,k),{more:()=>1}),
+s:pts('empress.s',1,'Each played card: +# point for every 2 cards you own.',['p','+# point','each, for every 2 cards you own','+# per 2 cards'],(S,k)=>P(S,k*(S.deck.length>>1)),{now:S=>`You own ${S.deck.length}: now +${V['empress.s']*(S.deck.length>>1)}.`}),
+p:c('Your highest played card scores 3 times.\nThe last client of each night: a copy of it joins your deck.',['p','Scores 3 times','your highest. Copies it once a night','High 3 times'],{cnt:(S,c)=>high(S,pn(S))===c.id,go:(S,id)=>{const a=high(S,pn(S));if(!a)return 0;if(S.cl===H.per(S)-1&&!S.once?.includes(id)){S.once=[...S.once||[],id];H.copy(S,a)}return times(S,3,[a])}})},
+emperor:{
+w:pts('emperor.w',12,'Each played card: +# points for each played face card.',['p','+# points','each, for each played face card','+# a face'],(S,k)=>P(S,k*court(S)),{cnt:(S,c)=>!!c.e,now:S=>`Played: ${court(S)}.`}),
+c:c('Up to 2 off counts as on the target.',['n','2 off is on','the target','2 off is on'],{slack:2}),
+s:pts('emperor.s',15,'Your last scale card: +# points for each lower played card.',['p','+# points','for your last, for each lower played card','Last +# each'],(S,k)=>{const a=last(S);return a?P(S,k*count(S,c=>c.w&&num(c)<n(S,a)),[a]):0},{cnt:(S,c)=>c.w&&last(S)&&num(c)<n(S,last(S))}),
+p:pts('emperor.p',1,'Each played Pentacles card: +# lira.',['l','+# lira','for each played Pentacles card'],(S,k)=>pay(S,k*suit(S,3)),of(3))},
+hierophant:{
+w:c('A streak of 3 or more: each card in it scores again.',['p','Scores again','each card in a streak of 3 or more','Streak: again'],{go:S=>{const l=streak(S);return l.length>2?again(S,l):0}}),
+c:pts('hierophant.c',20,'Each scale card higher than the one before it: +# points.',['p','+# points','for each card higher than the last','Rising: +#'],(S,k)=>P(S,k,step(S,1))),
+s:c('A streak of 3: the Major on its left goes again.\nA streak of 4 or more: every Major to its left does.',['n','Goes again','the one on its left. A streak of 4: all of them','Streak: again'],{now:S=>S.ph==='play'&&`Longest streak so far: ${streak(S).length}.`,cnt:(S,c)=>streak(S).includes(c.id),re:(S,id)=>{const n=streak(S).length,u=H.up(S);if(n<4)return n>2?L(S,id):[];return u.slice(0,Math.max(0,u.indexOf(id))).filter(i=>i&&S.all[i].m)}}),
+p:pts('hierophant.p',4,'Pay half your lire.\nEach played card: +# points for each lira you paid.',['p','+# points','each, for each lira. Pays half your lire','+# a lira paid'],(S,k)=>{const q=purse(S)>>1;pay(S,-q);return P(S,k*q)},{now:S=>`You would pay ${purse(S)>>1}.`})},
+lovers:{
+w:c('Your highest light and highest dark scale cards: each also gets the other’s points.',['p','Share points','your highest light and highest dark card','Two share'],{go:S=>{const l=nums(S),a=high(S,l.filter(i=>lit(S,i))),b=high(S,l.filter(i=>!lit(S,i)));if(!a||!b)return 0;const x=S.worth[a],y=S.worth[b];return P(S,y,[a])+P(S,x,[b])}}),
+c:c('Two scale cards in a row share a suit: the Majors on both sides go again.',['n','Both go again','beside it, if two in a row share a suit','Suits: again'],{re:(S,id)=>{const l=all(S);return l.some((i,j)=>j&&kin(S,l[j-1],i))?[...L(S,id),...at(S,id,1)]:[]}}),
+s:c('Destroy your last scale card.\nIf you do: the one before it scores 7 times.',['p','Scores 7 times','your 4th card, but destroys your last','4th: 7 times'],{go:S=>{const l=all(S),a=l.at(-1),b=l.at(-2);return b&&kill(S,[a]).length?times(S,7,[b]):0}}),
+p:pts('lovers.p',2,'Each scale card laid after one of its own suit: +# lire.',['l','+# lire','for each card laid after its own suit'],(S,k)=>pay(S,k*all(S).filter((i,j,l)=>j&&kin(S,l[j-1],i)).length))},
+chariot:{
+w:pts('chariot.w',1,'Each played card: +# point for every 2 steps the scales moved.',['p','+# point','each, for every 2 steps you moved','+# per 2 steps'],(S,k)=>P(S,k*(steps(S)>>1)),{now:S=>`Steps so far: ${steps(S)}.`}),
+c:c('Your first two scale numbers move the scales twice as far, and score those steps twice.',['p','Move ×2','your first two, and score that twice','First 2 move ×2'],{far:S=>nums(S).length<2?2:1,go:S=>again(S,nums(S).slice(0,2))}),
+s:c(S15+`Each time the scales change sides: ${LEFT}.`,['n','Goes again','the Major on its left, per change of sides','Cross: again'],{wrap:1,re:(S,id)=>per(sides(S).length,1,L(S,id))}),
+p:c('A streak of 3: the Major on its right goes again.\nA streak of 4: twice.\nA streak of 5: 3 times.',['n','Goes again','the one on its right, more for a longer streak','Streak: again'],{now:S=>S.ph==='play'&&`Longest streak so far: ${streak(S).length}.`,cnt:(S,c)=>streak(S).includes(c.id),re:(S,id)=>per(Math.max(0,streak(S).length-2),1,at(S,id,1))})},
+strength:{
+w:pts('strength.w',14,'Your highest played card: +# points for each played Wands card.',['p','+# points','for your highest, a played Wands card','High +# each'],(S,k)=>P(S,k*suit(S,0),some(high(S,pn(S)))),of(0)),
+c:pts('strength.c',2,'Your highest played card grows by # points for the run.\nThen each played card that has grown scores again.',['p','Scores again','each grown card. Your highest grows by #','Grown: again'],(S,k)=>{grow(S,k,some(high(S,pn(S))));return again(S,pn(S).filter(i=>S.all[i].up>0))}),
+s:pts('strength.s',14,'Destroy your lowest scale card.\nIf you do: each other played card +# points.',['p','+# points','each, but destroys your lowest','Others +#'],(S,k)=>{const a=low(S);return kill(S,[a]).length?P(S,k,but(S,a)):0}),
+p:pts('strength.p',8,'Pay 2 lire.\nIf you do: your highest played card grows by # points for the run.',['p','Grows by #','your highest played, and you pay 2 lire','High grows #'],(S,k)=>{const a=high(S,pn(S));if(!a||purse(S)<2)return 0;pay(S,-2);return grow(S,k,[a])},{cnt:(S,c)=>high(S,pn(S))===c.id})},
+hermit:{
+w:pts('hermit.w',18,'Each played card that is the only one of its suit, Majors aside: +# points.',['p','+# points','for each played card alone in its suit','Alone +#'],(S,k)=>P(S,k,lone(S))),
+c:pts('hermit.c',2,'Each played card: # times the highest number left in your hand, as points.',['p','+# × in hand','each: the highest number left in your hand','+# × in hand'],(S,k)=>P(S,k*kept(S))),
+s:pts('hermit.s',22,'You own 14 cards or fewer: each played card +# points.',['p','+# points','each, if you own 14 cards or fewer','14 cards: +#'],(S,k)=>S.deck.length<15?P(S,k):0,{now:S=>`You own ${S.deck.length}.`}),
+p:pts('hermit.p',1,'Each played card: +# point for every 2 lire you have.',['p','+# point','each, for every 2 lire you have','+# per 2 lire'],(S,k)=>P(S,k*(purse(S)>>1)),{now:S=>`Now +${V['hermit.p']*(purse(S)>>1)}.`})},
+wheel:{
+w:pts('wheel.w',26,'Each client has a lucky suit.\nEach played card of it: +# points.',['p','+# points','for each card of this client’s lucky suit','Lucky +#'],(S,k,id)=>P(S,k,pl(S).filter(i=>H.fits(S,S.all[i],lucky(S,id,3)))),{now:(S,id)=>S.ph==='play'&&`This client: ${H.SUITS[lucky(S,id,3)]}.`}),
+c:pts('wheel.c',2,'Each played card: +# points for each client you have read for this run.',['p','+# points','each, for each client you read for','+# a client'],(S,k)=>P(S,k*met(S)),{now:S=>`Now +${V['wheel.c']*met(S)}.`}),
+s:c('1 chance in 3: destroy your highest scale card.\nIf not: it scores 4 times.',['p','Scores 4 times','your highest, or 1 in 3 destroys it','High 4 times?'],{go:(S,id)=>{const a=high(S);return a?lucky(S,id,2)?times(S,4,[a]):kill(S,[a]).length*0:0}}),
+p:pts('wheel.p',8,'The last client of each night: +# lire.',['l','+# lire','for the last client of each night'],(S,k)=>pay(S,S.cl===H.per(S)-1?k:0))},
+justice:{
+w:pts('justice.w',8,'Each card in your longest streak: +# points for each card in that streak.',['p','+# points','per card in your streak, on each of them','Streak: +# each'],(S,k)=>{const l=streak(S);return l.length>1?P(S,k*l.length,l):0},{now:S=>S.ph==='play'&&`Longest streak so far: ${streak(S).length}.`,cnt:(S,c)=>streak(S).includes(c.id)}),
+c:c('Your two lowest played cards score as much as your best one.',['p','Score like best','your two lowest played cards','2 low: as best'],{go:S=>{const l=pn(S),m=Math.max(0,...pl(S).map(i=>got(S,i)));return l.toSorted((a,b)=>n(S,a)-n(S,b)).slice(0,2).reduce((a,i)=>a+P(S,m-got(S,i),[i]),0)}}),
+s:c(`For each card destroyed for this client: ${LEFT}.`,['n','Goes again','the Major on its left, per card destroyed','A death: again'],{re:(S,id)=>per(S.dead||0,1,L(S,id))}),
+p:c('You finish off the target: the Major on its left goes again.',['n','Goes again','the Major on its left, off the target','Off it: again'],{re:(S,id)=>H.off(S)>0?L(S,id):[]})},
+hanged:{
+w:pts('hanged.w',4,'Each played card: +# points for each step its number is below 8.',['p','+# points','each, for each step its number is below 8','Low +# a step'],(S,k)=>pn(S).reduce((a,i)=>a+P(S,k*(8-Math.abs(S.all[i].w)),[i]),0)),
+c:c(S3+'Each one scores again, twice.',['p','Score 3 times','3 or less. They don’t move the scales','3s: 3 times'],{still:small,go:S=>times(S,3,pn(S).filter(i=>f_(S,i)<4))}),
+s:pts('hanged.s',15,'Your first scale card doesn’t move the scales.\nDestroy it.\nIf you do: each other played card +# points.',['p','+# points','each. Destroys your first card, unweighed','Others +#'],(S,k)=>{const a=first(S);return kill(S,[a]).length?P(S,k,but(S,a)):0},{still:(S,c)=>!all(S).some(i=>i!==c.id)}),
+p:pts('hanged.p',2,'Cards you do not lay stay in your hand.\nYour hands have 1 more card.\n+# lire.',['l','+# lire','Hands keep their cards and have 1 more'],(S,k)=>pay(S,k),{keep:1,more:()=>1})},
+death:{
+w:pts('death.w',2,'Destroy the lowest card in your deck.\nIf you do: the rest of your deck grows by # points.',['p','All grow by #','but destroys the lowest in your deck','Deck grows #'],(S,k)=>{const l=S.deck.filter(i=>S.all[i].w&&!S.slots.includes(i)),a=low(S,l);return kill(S,[a]).length?grow(S,k,l.filter(i=>i!==a)):0}),
+c:pts('death.c',2,'Each played card: # times the highest number destroyed this run, as points.',['p','+# × destroyed','each: the highest number destroyed','+# × destroyed'],(S,k)=>P(S,k*grave(S)),{now:S=>grave(S)?`Now +${V['death.c']*grave(S)}.`:'None destroyed yet.'}),
+s:pts('death.s',30,'Destroy your first and last scale cards.\nIf you do: each other played card +# points.',['p','+# points','each, but destroys your first and last','Others +#'],(S,k)=>{const a=first(S),b=last(S);return kill(S,[...new Set([a,b])]).length?P(S,k,but(S,a,b)):0}),
+p:c('Destroy your lowest scale card.\nIf you do: the Major on its right goes again.',['n','Goes again','the Major on its right. Destroys your lowest','Destroy: again'],{re:(S,id)=>{const t=at(S,id,1);return t.length&&kill(S,[low(S)]).length?t:[]}})},
+temperance:{
+w:pts('temperance.w',15,'Each scale card laid after one of the other side: +# points.',['p','+# points','for each switch of light and dark','Switch: +#'],(S,k)=>P(S,k,turns(S))),
+c:c('Each scale card also gets the points of the one before it.',['p','Pours over','each card’s points, into the next one','Pours over'],{go:S=>{const l=all(S),x=l.map(i=>S.worth[i]);return l.reduce((a,i,j)=>a+(j?P(S,x[j-1],[i]):0),0)}}),
+s:c('Four played numbers of 5 or less: the Major on its left goes again.',['n','Goes again','the Major on its left, for four 5s or less','5 down: again'],{cnt:(S,c)=>c.w&&Math.abs(c.w)<6,re:(S,id)=>count(S,c=>c.w&&Math.abs(c.w)<6)>3?L(S,id):[]}),
+p:pts('temperance.p',5,'Each played Pentacles card: +# points for each played Pentacles card.',['p','+# points','for each played Pentacles card, on each','Pentacles +#'],(S,k)=>P(S,k*suit(S,3),pl(S).filter(i=>S.all[i].s===3||H.wild(S))),of(3))},
+devil:{
+w:pts('devil.w',20,'Pay 3 lire.\nIf you do: each played card +# points.',['p','+# points','each, and you pay 3 lire','Pay 3: +#'],(S,k)=>{if(purse(S)<3)return 0;pay(S,-3);return P(S,k)}),
+c:pts('devil.c',15,'Your hands have 1 card less.\nEach played card: +# points.',['p','+# points','each, but hands have 1 card less','+#, less hand'],(S,k)=>P(S,k),{less:1}),
+s:pts('devil.s',24,'Destroy your highest scale card.\nIf you do: each other played card +# points.',['p','+# points','each, but destroys your highest','Others +#'],(S,k)=>{const a=high(S);return kill(S,[a]).length?P(S,k,but(S,a)):0}),
+p:c('Pay 2 lire: the Major on its left goes again.\nPay 2 more: the Major on its right does too.',['n','Go again','the Majors beside it, for 2 lire each','2 lire: again'],{re:(S,id)=>{const o=[];for(const t of[...L(S,id),...at(S,id,1)])if(purse(S)>1){pay(S,-2);o.push(t)}return o}})},
+tower:{
+w:pts('tower.w',75,'One played card at random: +# points.',['p','+# points','for one played card at random','One gets +#'],(S,k,id)=>{const l=pl(S);return P(S,k,some(l[lucky(S,id,l.length-1)]))}),
+c:c('Each scale card lower than the one before it scores again.',['p','Scores again','each card lower than the last','Falling: again'],{go:S=>again(S,step(S,-1))}),
+s:pts('tower.s',70,'Destroy all your scale cards but the highest.\nIt gets +# points for each one.',['p','+# points','to your highest, for each other it destroys','High +# each'],(S,k)=>{const a=high(S),l=a?kill(S,all(S).filter(i=>i!==a)):[];return l.length?P(S,k*l.length,[a]):0}),
+p:c('The scales reached 8, light or dark: the Majors on both sides go again.',['n','Both go again','beside it, if the scales reached 8','At 8: again'],{re:(S,id)=>S.path.some(v=>Math.abs(v)>7)?[...L(S,id),...at(S,id,1)]:[]})},
+star:{
+w:pts('star.w',26,'You missed the target for your last client: each played card +# points.',['p','+# points','each, if you missed your last target','Missed: +#'],(S,k)=>missed(S)?P(S,k):0,{now:S=>missed(S)?'You missed it.':'You did not miss it.'}),
+c:c('Your played Cups cards score once more for every three of them.',['p','Score again','your Cups, for every three played Cups','Cups: again'],{...of(1),go:S=>times(S,1+(suit(S,1)/3|0),pl(S).filter(i=>S.all[i].s===1||H.wild(S)))}),
+s:c(`On the target: ${LEFT}.`,['n','Goes again','the Major on its left, on the target','On it: again'],{re:(S,id)=>on(S)?L(S,id):[]}),
+p:c('You have a played 1 or 2: the Major on its right goes again.',['n','Goes again','the Major on its right, for a 1 or 2','1 or 2: again'],{cnt:(S,c)=>c.w&&Math.abs(c.w)<3,re:(S,id)=>count(S,c=>c.w&&Math.abs(c.w)<3)?at(S,id,1):[]})},
+moon:{
+w:pts('moon.w',20,'Each scale card that leaves the scales on the dark side: +# points.',['p','+# points','for each card that leaves the scales dark','Dark side +#'],(S,k)=>P(S,k,nums(S).filter(i=>S.at[i]<0))),
+c:c('For each played Cups card past the second: the Major on its right goes again.',['n','Goes again','the one on its right, per Cups card past 2','3+ Cups: again'],{...of(1),re:(S,id)=>per(Math.max(0,suit(S,1)-2),1,at(S,id,1))}),
+s:pts('moon.s',2,'Each played dark number grows by # points for the run.',['p','Grows by #','each played dark number','Dark grow #'],(S,k)=>grow(S,k,ups(S,c=>c.w<0)),{cnt:(S,c)=>c.w<0}),
+p:c(`Pay 1 lira.\nIf you do: ${LEFT}.`,['n','Goes again','the Major on its left, and you pay 1 lira','Pay 1: again'],{re:(S,id)=>{const l=L(S,id);if(!l.length||purse(S)<1)return[];pay(S,-1);return l}})},
+sun:{
+w:pts('sun.w',5,'Each played card: +# points for each played Wands card.',['p','+# points','each, for each played Wands card','+# a Wands card'],(S,k)=>P(S,k*suit(S,0)),of(0)),
+c:c('For each played light number past the third: the Major on its left goes again.',['n','Goes again','the one on its left, per light number past 3','4+ light: again'],{cnt:(S,c)=>c.w>0,re:(S,id)=>per(Math.max(0,count(S,c=>c.w>0)-3),1,L(S,id))}),
+s:pts('sun.s',16,'Destroy your scale cards of 3 or less.\nFor each one: each other played card +# points.',['p','+# points','each, for each 3 or less it destroys','Rest +# each'],(S,k)=>{const l=kill(S,tiny(S));return l.length?P(S,k*l.length,but(S,...l)):0}),
+p:pts('sun.p',1,'The scales finish light: +# lira for each step from the middle.',['l','+# lira','for each step you finish light'],(S,k)=>pay(S,k*Math.max(0,S.b)))},
+judgement:{
+w:pts('judgement.w',5,'A card destroyed for a client comes back to your deck and grows by #.',['p','They come back','destroyed cards, and grow by #','Return, grow #'],()=>0,{get back(){return V['judgement.w']}}),
+c:pts('judgement.c',12,'Each card destroyed for this client: each played card +# points.',['p','+# points','each, for each card destroyed just now','+# a death'],(S,k)=>P(S,k*(S.dead||0)),{now:S=>`Destroyed for this client: ${S.dead||0}.`}),
+s:c('Your last scale card is 3 or less: destroy it.\nIf it is higher: it scores 4 times.',['p','Scores 4 times','your last card. Destroys a 3 or less','Last 4 times?'],{go:S=>{const a=last(S);if(!a||!S.all[a].w)return 0;if(f_(S,a)>3)return times(S,4,[a]);kill(S,[a]);return 0}}),
+p:pts('judgement.p',12,'Each time a Major went again for this client: each played card +# points.',['p','+# points','each, for each Major that went again','+# an again'],(S,k)=>P(S,k*(S.agains||0)))},
+world:{
+w:pts('world.w',24,'Your slots hold all four suits: each played card +# points.',['p','+# points','each, if your slots hold all four suits','4 suits: +#'],(S,k)=>walls(S)>3?P(S,k):0,{now:S=>`In your slots: ${walls(S)} of 4.`}),
+c:pts('world.c',3,'Each played card: +# points for each Major you own.',['p','+# points','each, for each Major you own','+# a Major'],(S,k)=>P(S,k*owned(S)),{now:S=>`Now +${V['world.c']*owned(S)}.`}),
+s:c('For each played Swords card past the second: the Major on its left goes again.',['n','Goes again','the one on its left, per Swords card past 2','3+ Swords: again'],{...of(2),re:(S,id)=>per(Math.max(0,suit(S,2)-2),1,L(S,id))}),
+p:c('All four suits played: the Major on its left goes again.',['n','Goes again','the Major on its left, for all four suits','4 suits: again'],{cnt:()=>true,re:(S,id)=>four(S)?L(S,id):[]})}};
+const times=(S,k,l)=>{let p=0;for(const i of l)p+=P(S,(k-1)*got(S,i),[i]);return p};
+// ---- Majors crossed with a Page, Knight or Queen: texts in faces.js, what they do here. S.fx keeps what one remembers for the run, by id. Y[Major.rank].
+export const W={}; // their amounts
+export const Y={};{
+const T=Object.fromEntries(CARDS.map(c=>[c.m+'.'+c.r,c])),mem=(S,id,d=0)=>S.fx?.[id]??d,set=(S,id,v)=>{S.fx={...S.fx,[id]:v};return v},first1=(S,id)=>{if(S.once?.includes(id))return false;S.once=[...S.once||[],id];return true};
+const y=(k,d,go,o={})=>{W[k]=d;const e={go:go?(S,id)=>go(S,W[k],id):undefined,...o};Object.defineProperty(e,'t',{enumerable:true,get:()=>T[k].t.replaceAll('#',W[k])});Object.defineProperty(e,'l',{enumerable:true,get:()=>['p',T[k].n,'','']});e.name=T[k].n;Y[k]=e};
+const each=(S,k)=>P(S,k),side=(S,id,g)=>{const i=S.slots.indexOf(id);return i<0?0:S.slots[i+g]||0},by=(S,id)=>[side(S,id,-1),side(S,id,1)].filter(Boolean),numb=(S,l)=>l.filter(i=>S.all[i]?.w),top=(S,l)=>l.toSorted((a,b)=>got(S,b)-got(S,a))[0];
+const heirs=(S,id)=>(S.all[id].heir||[]).filter(h=>h.m+h.r!=='emperorp');/* what a Usurper has taken */
+y('fool.p',20,each,{runs:1});
+y('fool.k',0,0,{near3:1});
+const jest=(S,id)=>{const l=S.deck.filter(i=>i!==id&&S.all[i].m&&!['foolq','emperorp'].includes(S.all[i].m+S.all[i].r)&&H.doer(S.all[i]).go);return l.length?S.all[l[lucky(S,id,l.length-1)]]:0};
+y('fool.q',0,(S,_,id)=>{const c=jest(S,id);return c?H.doer(c).go(S,id)||0:0},{now:(S,id)=>S.ph==='play'&&(c=>c?`This client: ${H.name(c)}.`:'Nothing to copy yet.')(jest(S,id))});
+y('magician.p',0,0,{turns:1,now:(S,id)=>`Clients watched: ${Math.min(2,mem(S,id))} of 2.`});
+y('magician.k',0,S=>S.rode&&got(S,S.rode[0])?times(S,4,[S.rode[0]]):0,{back1:1});
+y('magician.q',0,0,{dbl:1});
+y('priestess.p',18,(S,k)=>(S.tr||[]).length?0:P(S,k));
+y('priestess.k',3,(S,k)=>P(S,k*(S.shunned||0)),{now:S=>`Turned down so far: ${S.shunned||0}.`});
+y('priestess.q',0,0,{left:1});
+y('empress.p',3,(S,k,id)=>grow(S,k,numb(S,by(S,id))));
+y('empress.k',2,(S,k)=>{const a=pn(S).toSorted((a,b)=>(S.all[b].up||0)-(S.all[a].up||0))[0],u=a?S.all[a].up||0:0;if(!u)return 0;S.all={...S.all,[a]:{...S.all[a],up:0}};return P(S,k*u)});
+y('empress.q',0,0,{re:(S,id)=>{const c={};for(const v of[...pn(S),...marks(S)].map(i=>face(asNum(S.all[i]))))c[v]=(c[v]||0)+1;return Array(Object.values(c).reduce((a,v)=>a+(v>>1),0)).fill(L(S,id)).flat()}});
+y('emperor.p',0,(S,_,id)=>heirs(S,id).reduce((a,h)=>a+(H.doer(h).go?.(S,id)||0),0),{usurp:1,re:(S,id)=>heirs(S,id).flatMap(h=>H.doer(h).re?.(S,id)||[])});
+y('emperor.k',0,S=>{const l=nums(S).slice(-3);return l.length>2&&l.every((i,j)=>!j||n(S,i)>=n(S,l[j-1]))?again(S,all(S)):0});
+y('emperor.q',0,0,{both:1});
+y('hierophant.p',0,S=>{const l=streak(S),m=Math.max(0,...l.map(i=>got(S,i)));return l.reduce((a,i)=>a+P(S,m-got(S,i),[i]),0)});
+y('hierophant.k',30,(S,k)=>{const l=nums(S);if(!l.length)return 0;const g=lit(S,l[0]),x=kill(S,[low(S,l.filter(i=>lit(S,i)!==g))]);return P(S,k*x.length,but(S,...x))});
+y('hierophant.q',12,(S,k)=>P(S,k*Math.min(3,H.off(S))));
+y('lovers.p',0,S=>{const a=last(S);S.post=a?got(S,a):0;return 0},{letter:1});
+y('lovers.k',4,(S,k)=>{const l=nums(S).toSorted((a,b)=>n(S,b)-n(S,a));return l.length>1&&kill(S,[l[1]]).length?times(S,k,[l[0]]):0});
+y('lovers.q',0,0,{re:(S,id)=>{const l=H.up(S).filter(i=>i&&S.all[i].m&&S.all[i].s>=0).map(i=>S.all[i].s);return new Set(l).size<l.length?[...L(S,id),...at(S,id,1)]:[]}});
+y('chariot.p',12,0,{stow:S=>P(S,W['chariot.p'])});
+y('chariot.k',10,(S,k)=>P(S,k*S.path.slice(1).filter((v,i)=>(S.path[i]-S.goal)*(v-S.goal)<0).length));
+y('chariot.q',0,0,{navi:1});
+y('strength.p',2,(S,k,id)=>{const a=low(S);if(a&&kill(S,[a]).length)set(S,id,mem(S,id)+n(S,a));return P(S,k*mem(S,id))},{now:(S,id)=>`Eaten so far: ${mem(S,id)}.`});
+y('strength.k',3,(S,k,id)=>{const a=top(S,pl(S)),was=mem(S,id);if(!first1(S,id))return S.champ?times(S,k,[S.champ]):0;S.champ=a&&a===was?a:0;if(a)set(S,id,a);return S.champ?times(S,k,[a]):0});
+y('strength.q',20,(S,k)=>P(S,k,pn(S).filter(i=>face(S.all[i])>5)),{tame:1,cnt:(S,c)=>c.w&&face(c)>5});
+y('hermit.p',20,(S,k)=>P(S,k,pl(S).filter(i=>S.fresh?.includes(i))));
+y('hermit.k',0,0,{walks:1,re:(S,id)=>at(S,id,1)});
+y('hermit.q',38,(S,k,id)=>by(S,id).length?0:P(S,k));
+y('wheel.p',4,(S,k,id)=>P(S,k*(1+lucky(S,id,5))),{now:(S,id)=>S.ph==='play'&&`This client: ${1+lucky(S,id,5)}.`});
+y('wheel.k',2,(S,k,id)=>first1(S,id)?pay(S,-Math.min(k,purse(S))):0,{re:(S,id)=>{const o=[];for(let j=0;j<8&&lucky(S,id+j*5,1);j++)o.push(...L(S,id));return o}});
+const named=(S,id)=>{const l=[...new Set([...S.deck,...S.burnt||[]].filter(i=>S.all[i].w).map(i=>face(S.all[i])))].sort((a,b)=>a-b);return l[lucky(S,id,l.length-1)]};
+y('wheel.q',0,0,{re:(S,id)=>[...pn(S),...marks(S)].some(i=>face(asNum(S.all[i]))===named(S,id))?[...L(S,id),...at(S,id,1)]:[],now:(S,id)=>S.ph==='play'&&`This client: ${named(S,id)}.`});
+y('justice.p',24,(S,k)=>P(S,k*S.path.slice(1).filter((v,i)=>!v&&S.path[i]).length));
+y('justice.k',0,S=>{const a=top(S,all(S)),v=a?got(S,a):0;return a&&kill(S,[a]).length?P(S,v,but(S,a)):0});
+y('justice.q',0,S=>{const m=Math.ceil(Math.max(0,...pl(S).map(i=>got(S,i)))/2);return pl(S).reduce((a,i)=>a+P(S,m-got(S,i),[i]),0)});
+y('hanged.p',13,each,{flip:1});
+y('hanged.k',22,each,{free:1});
+y('hanged.q',9,(S,k)=>H.onWall(S).filter(i=>S.slots.includes(i)).reduce((a,i)=>a+P(S,k*((S.pins?.[i]||0)+1),[i]),0));
+y('death.p',0,0,{ghost:1});
+y('death.k',2,(S,k)=>{const a=S.draw.findLast(i=>S.deck.includes(i)&&!S.all[i].m&&!S.slots.includes(i));if(a)kill(S,[a]);return P(S,k*Math.max(0,20-S.deck.length))});
+y('death.q',0,S=>{if(S.cl===H.per(S)-1)kill(S,[low(S)]);return 0},{heir1:(S,id)=>{const a=high(S,pn(S).filter(i=>S.deck.includes(i)&&i!==id));if(a&&S.all[id].w)grow(S,num(S.all[id]),[a])}});
+y('temperance.p',0,0,{carry:1});
+y('temperance.k',24,(S,k)=>S.path.some(v=>(v-S.goal)*Math.sign(S.goal)>0)?0:P(S,k));
+y('temperance.q',0,S=>{const l=nums(S).slice(-2);if(l.length<2||f_(S,l[0])!==f_(S,l[1])||H.loose(S)<=7||!S.deck.includes(l[0]))return 0;const v=n(S,l[0]),w=got(S,l[0]);S.deck=S.deck.filter(i=>i!==l[0]);S.burnt=[...S.burnt||[],l[0]];S.merged=[...S.merged||[],l];grow(S,v,[l[1]]);return P(S,w,[l[1]])});
+y('devil.p',2,(S,k,id)=>{if(first1(S,id)&&purse(S)>0){pay(S,-1);set(S,id,mem(S,id)+1)}return P(S,k*mem(S,id))},{now:(S,id)=>`Stolen so far: ${mem(S,id)}.`});
+y('devil.k',3,(S,k)=>P(S,k*Math.max(0,-((S.lire||0)+(S.coined||0)))),{owe:1});
+y('devil.q',0,0,{lock:1,re:(S,id)=>[...L(S,id),...at(S,id,1)]});
+y('tower.p',40,(S,k,id)=>{const l=pl(S);let p=0;if(l.length)for(let j=0;j<20;j++){p+=P(S,k,[l[lucky(S,id+j*7,l.length-1)]]);if(lucky(S,id+j*7+3,1))break}return p});
+y('tower.k',0,0,{re:(S,id)=>{const l=L(S,id);return l.length&&kill(S,[high(S)]).length?[...l,...l]:[]}});
+y('tower.q',5,(S,k)=>P(S,k*(S.tr||[]).length),{room:1});
+y('star.p',0,0,{star:1});
+y('star.k',0,0,{pull:(S,l,c)=>c?.w&&Math.abs(c.w)<3?40:0});
+y('star.q',5,0,{muse:()=>W['star.q']});
+y('moon.p',16,each,{dimmed:1});
+y('moon.k',3,(S,k)=>S.cl===H.per(S)-1?times(S,k,pl(S)):0);
+y('moon.q',0,0,{pull:()=>2});
+y('sun.p',22,(S,k)=>P(S,k,nums(S).filter(i=>{const l=H.cards(S).filter(j=>S.at?.[j]!==undefined),b=l.indexOf(i)?S.at[l[l.indexOf(i)-1]]:0;return b&&b>0===lit(S,i)})));
+y('sun.k',4,(S,k)=>{const a=last(S);return a&&S.all[a].w&&!H.off(S,S.at[a])?times(S,k,[a]):0});
+y('sun.q',6,(S,k)=>all(S).reduce((a,i,j)=>a+P(S,k*(j+1),[i]),0));
+y('judgement.p',0,0,{re:(S,id)=>Object.keys(S.reps||{}).some(i=>+i!==id&&S.reps[i])?S.slots.filter(i=>i&&S.all[i].m&&i!==id).slice(0,1):[]});
+y('judgement.k',8,0,{get dig(){return W['judgement.k']}});
+y('judgement.q',0,0,{pardon:1});
+y('world.p',1,(S,k)=>P(S,k*(S.nums||[]).length),{now:S=>`Played so far: ${(S.nums||[]).length} of 8.`});
+y('world.k',1,(S,k)=>P(S,k*(S.stops||[]).length),{now:S=>`Steps so far: ${(S.stops||[]).length}.`});
+y('world.q',0,0,{re:(S,id)=>Object.keys(S.reps||{}).map(Number).filter(i=>i!==id&&S.reps[i]&&S.slots.includes(i))});
+}
+// These count numbers, so the picture lights the Majors that count as one too.
+for(const k of'emperor.s temperance.s star.p sun.c priestess.c'.split(' ')){const[m,s]=k.split('.');X[m][s].num=1}
+export const xOf=c=>!c||!c.m?null:c.r?Y[c.m+'.'+c.r]:c.s>=0?X[c.m]?.['wcsp'[c.s]]:null;
+// Going again. A Major that sends another again does so when it counts itself, and one sent again sends on in turn, but never back to one that is already in the chain. resend does it for a Major with re.
+// sendOn sends the Major t again once. by is the trinket that did it, for the picture. The Red Thread answers with the Major t is tied to, but never answers its own.
+let chain=[],tied=0;
+export const sendOn=(S,t,by)=>{if(chain.includes(t))return 0;const l=S.redo=[...S.redo||[],t];if(by)S.by={...S.by,[l.length-1]:by};S.agains=(S.agains||0)+1;pay(S,says(S,'echo').reduce((a,e)=>a+e[0],0));(S.reps={...S.reps})[t]=(S.reps[t]||0)+1;
+  let p=(H.doer(S.all[t]).go?.(S,t)||0)+resend(S,t);const o=tied?0:H.tiedTo(S,t);if(o){tied=1;try{p+=sendOn(S,o,'thread')}finally{tied=0}}return p};
+export const resend=(S,id)=>{const q=H.doer(S.all[id]);let p=0;if(!q.re||chain.includes(id))return 0;chain.push(id);try{for(const t of q.re(S,id))p+=sendOn(S,t)}finally{chain.pop()}return p};
+// What the crossed Majors in play say on one of the matters above: a list of [the value, the id].
+export const says=(S,k)=>{const o=[];for(const id of H.inPlay(S)){for(const c of [S.all[id],...S.all[id].heir||[]]){const q=xOf(c);if(q?.[k]!==undefined)o.push([q[k],id])}}return o};
+export const tick=S=>{S.agains=0;S.reps={};S.once=[]};
+// ---- What suits what, for the cards on offer. Each line is a theme: the cards that give it > the cards that want it. A new card suits your wall when it gives what a card there wants, or wants what one there gives. A card that does both stands on both sides.
+// moon is the Moon uncrossed, moon.c the Moon of Cups, moon:q the Moon crossed with the Queen, qw the Queen of Wands, and trinkets go by their keys. A Major crossed with a suit gives that suit, and so does a pinned number, without being listed. Change a card's effect, and change its place here too.
+const THEMES=`
+go|hanged lovers strength priestess hierophant fool.w wheel.s star.c hanged.c hierophant.w strength.c justice.w tower.c temperance.c judgement.s lovers.s empress death empress.w strength.p moon.s hierophant:p lovers:k strength:k sun:k moon:k empress:p tower.w strength.w sun.w temperance.p lovers.w justice.c|judgement magician.c hierophant.s lovers.c chariot.s chariot.p justice.s justice.p death.p temperance.s devil.p tower.p star.s star.p moon.c moon.p sun.c world.s world.p empress:q lovers:q hermit:k wheel:k wheel:q devil:q tower:k judgement:p world:q fork coals thread
+again|judgement chariot.p hierophant.s devil.p lovers.c tower.p star.s star.p moon.c world.p temperance.s sun.c justice.s empress:q wheel:k tower:k lovers:q fork coals|magician.p judgement.p judgement:p world:q
+destroy|death strength.s fool.s lovers.s hanged.s death.w death.s death.p devil.s tower.s sun.s hierophant:k lovers:k justice:k strength:p death:k tower:k death:q ks coals|death judgement.w judgement.c justice.s death.c death:p death:k death:q judgement:k hermit.s
+growth|empress.w moon.s magician.p strength.p death.w judgement.w empress:p death:q judgement:k strength.c whet|strength.c hermit.c death.c strength.w wheel.s hanged sun:k empress:k lovers:k empress.p tower.s
+equal|priestess.c empress.p magician:q priestess:q|lovers priestess.c empress:q temperance:q
+small|hanged.c hanged.w star:k|hanged.c hanged.w empress.w sun.s temperance.s star.p star:k strength.s justice.c
+large|strength:q|lead strength:q judgement.s strength.w hanged tower.s wheel.s chariot.c
+streak|temperance hierophant.w|hierophant.w hierophant:p chariot.p hierophant.s justice.w qw cw cat fork
+turns|chariot temperance.w justice:p|chariot chariot.s temperance.w justice:p priestess.p sun:p chariot:k
+target|star magician.s emperor.c moon:q star:k fs chariot:q fool:k emperor:q priestess.w ball|justice devil star star.s sun:k cc qs star:p temperance:k skull
+off|justice.p hierophant:q star.w|justice.p hierophant:q star.w
+far|chariot.c emperor world chariot.s|tower chariot.w tower.p cs world chariot.s sun.p moon.w
+lire|emperor.p lovers.p hanged.p sun.p wheel.p cp penny purse|hermit.p devil.w devil.p moon.p strength.p hierophant.p qp box wheel:k devil:p
+poor|devil.w devil.p moon.p strength.p hierophant.p hanged:k devil:k|fool.p devil:k
+face|magician.c emperor.w|magician.c emperor.w
+light|sun empress sun.c|sun empress sun.c hierophant:k
+dark|moon death moon.s moon.w|moon death moon.s moon.w cat
+suits|magician|magician priestess world.w world.p clover hierophant ring
+best|tower.w strength.w hanged wheel.s temperance.c tower:p tower.s lovers.s sun:k|strength justice.c justice:q justice:k hierophant:p
+wands||strength.w sun.w kw tinder hierophant ring
+cups||star.c moon.c kc cup hierophant ring
+swords||fool.s world.s whet hierophant ring
+pentacles||emperor.p temperance.p penny hierophant ring
+`.trim().split('\n').map(l=>{const[k,...x]=l.split('|');return[k,...x.map(t=>new Set(t.split(' ').filter(Boolean)))]});
+const keyOf=c=>typeof c==='string'?c:c.r?c.m+':'+c.r:c.m?c.s>=0?c.m+'.'+'wcsp'[c.s]:c.m:c.e||'';
+const SIDE=['wands','cups','swords','pentacles'],hasTheme={equal:()=>0,small:c=>face(c)<4,large:c=>face(c)>6,light:c=>c.w>0,dark:c=>c.w<0};
+// What c gives, and what it wants. A number wants its own suit, which it pays from the wall.
+export const gives=c=>{const k=keyOf(c);return THEMES.filter(([t,g])=>k?g.has(k)||SIDE[c.s]===t:SIDE[c.s]===t||hasTheme[t]?.(c)).map(t=>t[0])},wants=c=>{const k=keyOf(c);return k?THEMES.filter(t=>t[2].has(k)).map(t=>t[0]):[SIDE[c.s]]};
+// A pinned number pays no Majors, so for a new Major (major) what it wants is left out.
+// Picks one thing that the cards l (or trinkets) give or want, by pick(n), and gives back the test for a card that answers it. 0 if they give and want nothing.
+export const answers=(l,pick,major)=>{const o=l.flatMap(c=>[...major&&c.w?[]:wants(c).map(t=>[t,gives]),...gives(c).map(t=>[t,wants])]);if(!o.length)return 0;const[t,f]=o[pick(o.length)];return Object.assign(c=>f(c).includes(t),{t})};

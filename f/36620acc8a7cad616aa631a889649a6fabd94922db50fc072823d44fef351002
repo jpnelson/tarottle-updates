@@ -1,0 +1,14 @@
+// Your deck, held out below the counter for a card from the shop: while you drag one to it, and for a moment after you bought one.
+//   makePlaces({emit}) -> {open({c}), close(), on(), over(x,y), hot(k), done(), deckAt()}
+//   over: -1 with the deck under a point of the stage, or null. deckAt: middle and height of the deck there
+const $=q=>document.querySelector(q);
+export const makePlaces=({emit})=>{const box=$('#place');let q=null,t=0;const back='<img src="art/back.webp" alt="">';
+  const draw=()=>{box.innerHTML=`<button class="pack" data-k="-1" tabindex="-1" aria-label="Your deck"><span class="pile2">${back}${back}${back}</span><b>Deck</b></button>`};
+  const close=()=>{clearTimeout(t);if(box.hidden)return;box.hidden=true;box.classList.remove('shut');box.innerHTML='';q=null;$('#stage').classList.remove('placing')};
+  const on=()=>!box.hidden&&!!q,at=b=>{const r=b.getBoundingClientRect(),s=$('#stage').getBoundingClientRect();return[r.left-s.left,r.top-s.top,r.right-s.left,r.bottom-s.top]};
+  return{open(o){clearTimeout(t);const was=on();q=o;box.hidden=false;box.classList.remove('shut');$('#stage').classList.add('placing');if(!was){draw();emit('place.open',{c:o.c})}},close,on,
+    over:(x,y)=>{const b=on()&&box.querySelector('button');if(!b)return null;const[l,u,r,d]=at(b);return x>l-34&&x<r+34&&y>u-34&&y<d+34?-1:null},
+    hot:k=>box.querySelector('button')?.classList.toggle('hot',k===-1),
+    // The card is bought: the deck stays a moment, so the card is seen going into it
+    done(){if(box.hidden)return;q=null;box.classList.add('shut');clearTimeout(t);t=setTimeout(close,900)},
+    deckAt:()=>{const b=box.querySelector('.pile2');if(!b)return null;const[l,u,r,d]=at(b);return[(l+r)/2,(u+d)/2,d-u]}}};

@@ -1,0 +1,23 @@
+// The hard clients' rules. Every hook is optional. n numbers are free to tune; t reads them, so the text stays true.
+import {CLIENTS,HARD,ALL,reaction} from './clients.js';import {off} from '../rules.js';
+export const RULES={
+landlord:{name:'The landlord',get t(){return'Your last slot does nothing.'},slots:m=>m.map((k,i)=>i===m.length-1?0:k)},
+singer:{name:'The singer',n:3,get t(){return`You hold ${this.n} cards, not 4.`},hand(){return this.n}},
+sailor:{name:'The sailor',n:2,get t(){return`After each card, the tide pulls ${this.n} to the dark.`},laid(S,clamp){S.b=clamp(S.b-this.n);S.path.push(S.b)}},
+widow:{name:'The widow',n:3,get t(){return`Her target is hidden until you lay ${this.n} cards.`},hidden(S){return S.ph==='play'&&S.sp.length<this.n}},
+mother:{name:'The new mother',n:10,get t(){return`Reach ${this.n}, light or dark, and nothing pays.`},bad:1,zone:1,pip(S){return S.path.some(v=>Math.abs(v)>=this.n)?[]:[this.n,-this.n]},score(T){if(T.path.some(v=>Math.abs(v)>=this.n))T.x=0},broke(S){return S.path.some(v=>Math.abs(v)>=this.n)&&'(Whispering.) She is awake. I have to go to her.'}},
+twin:{name:'The twin',n:4,get t(){const q=this.goal;return!q?`First reach ${this.n} on the side away from the target, or nothing pays.`:this.done?`${q>0?'Dark':'Light'} ${this.n} reached. Now finish on the target.`:`First go ${q>0?'left to dark':'right to light'} ${this.n}, or nothing pays.`},see(S){this.goal=S.goal;this.done=this.met(S)},zone:1,met(S){return S.path.some(v=>v*Math.sign(S.goal)<=-this.n)},pip(S){return this.met(S)?[]:[-this.n*Math.sign(S.goal)]},score(T,S){if(!this.met(S))T.x=0},broke(S){return!this.met(S)&&'You never once looked at my sister.'}},
+judge:{name:'The judge',get t(){return'2 off pays nothing.'},score(T){if(T.d===2)T.x=0}},
+};
+// S.who is a client id, so it survives saving. Ordinary clients have no rule and get an empty object.
+// see: a rule whose words depend on the target looks at the game first.
+export const ruleOf=S=>{const q=RULES[ALL[S.who]?.rule]||{};q.see?.(S);return q};
+export const clientOf=S=>ALL[S.who],askOf=S=>ALL[S.who].asks[S.ask];
+// Call when a client sits down. Sets S.who and S.ask and returns the side (1 or -1) the target must be on.
+// Night 1 is all ordinary. After that the last client of a night is a hard one: tier 1 on night 2, tier 2 later.
+// S.met lists who has come. Nobody returns until everyone in their group has been.
+export const seatClient=(S,last,rand=Math.random)=>{const pool=last&&S.nt>0?HARD.filter(c=>c.tier===(S.nt<2?1:2)):CLIENTS;let met=S.met||[],free=pool.filter(c=>!met.includes(c.id));
+  if(!free.length){met=met.filter(k=>!pool.some(c=>c.id===k));free=pool}
+  const c=free[rand()*free.length|0];S.met=[...met,c.id];S.who=c.id;S.ask=rand()*c.asks.length|0;return c.asks[S.ask].side};
+// What the client says once the reading is scored. S.res is the tally.
+export const says=S=>ruleOf(S).broke?.(S)||reaction(askOf(S),off(S),S.res.p);
