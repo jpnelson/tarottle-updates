@@ -1,0 +1,408 @@
+// Tarottle juice: everything that makes a play feel heavy. A part for the game's parts.js.
+// It listens to the game's events, takes over motion the game would do plainly, and moves
+// card.land, weight.land, scales.settle, score.step, major.trigger and score.total to the moment they are seen.
+import {lamp} from '../hover.js';import {short} from '../labels.js';import {counted,hidden,handAt,N as RULE,Q,quota as RULE_quota} from '../rules.js';import {makeSparks,makeRings,glintMaterial,burnMaterial,overlay} from './fx.js';
+import {makeLooks,look,MAJOR,ACT} from './looks.js';import {ARM} from '../room.js';import {makeActs,makeCombo,makeFire,makeRow} from './acts.js';
+
+// ---- Tuning: the numbers to change first ----
+export const TUNE={
+  shake:1,          // camera shake, 0 turns it off
+  flight:.26,       // seconds a card is in the air
+  toss:.11,         // seconds a weight is in the air
+  swing:430,damp:20,// the scales' spring on cards one to four
+  lastSwing:150,    // softer on the last card, so it hangs
+  tension:1,        // dimming and push-in before the last card
+  stepGap:.46,      // seconds between scoring steps, shrinking 10% for each Major in a chain
+  sparks:1,         // particle amount
+  bend:1,           // how much a flying card flexes, 0 keeps it stiff
+  looks:1,          // brightness of the Majors' shows
+  smoke:.055,       // smoke over a lit candle
+  dust:.5};         // dust in the lamplight
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t,rnd=(a=1,b=0)=>b+Math.random()*(a-b);
+const outC=t=>1-(1-t)**3,inOut=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
+const LIGHT=[1,.9,.68],DARK=[.5,.6,1],GOLD=[1,.72,.28],RED=[1,.25,.16],WHITE=[1,.97,.9],DUST=[.62,.52,.42];
+const $=s=>document.querySelector(s);
+
+export default ctx=>{
+const {T,on,emit,scene,cam,room:w,held,still}=ctx;
+const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),S=()=>ctx.state(),lay=()=>ctx.layout(),ANG=1.74,A=v=>v/15*ANG;
+if(!$('#juice-css')){const l=document.createElement('link');l.id='juice-css';l.rel='stylesheet';l.href=new URL('juice.css',import.meta.url);document.head.append(l)}
+
+for(const e of['card.land','weight.land','scales.settle','score.step','major.trigger','score.total'])ctx.own.add(e);
+// ---- Clock ----
+let now=0,stop=0,slow=1,fast=false;const waits=[];
+const wait=s=>new Promise(r=>waits.push({t:s,r}));
+const tweens=[];const tween=(d,f)=>new Promise(r=>tweens.push({t:0,d,f,r}));
+const parts=dt=>Math.max(1,Math.ceil(dt*120-.05));// springs move in steps of a 120th of a second at most, so they act the same at any frame rate and after a late frame
+const hitstop=s=>{if(!still)stop=Math.max(stop,s)};
+
+// ---- Shake ----
+let trauma=0,roll=0,push=0,punch=0;const kick=n=>{if(!still)trauma=Math.min(1,trauma+n*TUNE.shake)};
+
+const P=makeSparks(T,scene),rings=makeRings(T,scene),ui=overlay(ctx.stage,still),looks=makeLooks(T,scene,{still});
+const glow=new T.PointLight('#ffc070',0,14,1.6);scene.add(glow);let glowA=0;
+const flash=(p,a=30,c='#ffc070')=>{if(still)return;glow.position.copy(p);glow.position.z+=1.4;glow.color.set(c);glowA=a};
+const N=n=>still?0:Math.round(n*TUNE.sparks);
+const burst=(p,n,c,o={})=>{const{speed=4,up=1,z=1.5,size=.05,life=.7,g=7,shape=1,drag=1.2}=o;for(let i=N(n);i--;){const a=rnd(6.283),s=speed*rnd(1,.25);P.add({x:p.x,y:p.y,z:p.z,vx:Math.cos(a)*s,vy:Math.sin(a)*s+up,vz:rnd(z,-z*.3),c,size:size*rnd(1.4,.6),life:life*rnd(1.2,.5),g,shape,drag})}};
+const puff=(x0,x1,y,z,n,a=.3)=>{for(let i=N(n);i--;){const x=rnd(x1,x0),d=(x-(x0+x1)/2)/((x1-x0)/2||1);P.add({x,y:y+rnd(.08),z:z+rnd(.3),vx:d*rnd(1.7,.5),vy:rnd(.6,.1),vz:rnd(1),c:DUST,size:rnd(.42,.16),life:rnd(1.1,.5),g:-.15,shape:3,drag:3,a:a*.55})}};
+
+// ---- Little springs laid over what the game does, taken off again before its next frame ----
+const loose=new Map();
+const spr=o=>{let s=loose.get(o);if(!s)loose.set(o,s={x:0,y:0,z:0,rx:0,ry:0,rz:0,vx:0,vy:0,vz:0,wx:0,wy:0,wz:0,on:0,k:260,d:11});return s};
+const jolt=(o,q)=>{if(!o||still)return;const s=spr(o);for(const k in q)s[k]+=q[k]};
+const unloose=()=>{for(const[o,s]of loose)if(s.on){o.position.x-=s.ax;o.position.y-=s.ay;o.position.z-=s.az;o.rotation.x-=s.bx;o.rotation.y-=s.by;o.rotation.z-=s.bz;s.on=0}};
+const AX=[['x','vx'],['y','vy'],['z','vz'],['rx','wx'],['ry','wy'],['rz','wz']];
+const NONE={},perform=(o,act)=>{if(!o||still)return;const a=ACT[act];if(a&&act!=='none')spr(o).act={t:0,d:a.d,f:a.f}};
+const runLoose=dt=>{for(const[o,s]of loose){let e=s.act?1:0,q=NONE;if(s.act){s.act.t+=dt/s.act.d;if(s.act.t>=1)s.act=null;else q=s.act.f(s.act.t)}const N_=parts(dt),h_=dt/N_;for(const[p,v]of AX){for(let i=0;i<N_;i++){s[v]+=-s[p]*s.k*h_;s[v]*=Math.exp(-h_*s.d);s[p]+=s[v]*h_}e+=Math.abs(s[p])+Math.abs(s[v])*.02}
+  if(e<.002||!o.parent){loose.delete(o);continue}
+  const h=o.scale.x;s.ax=s.x+(q.x||0)*h;s.ay=s.y+(q.y||0)*h;s.az=s.z+(q.z||0);s.bx=s.rx+(q.rx||0);s.by=s.ry+(q.ry||0);s.bz=s.rz+(q.rz||0);s.on=1;o.position.x+=s.ax;o.position.y+=s.ay;o.position.z+=s.az;o.rotation.x+=s.bx;o.rotation.y+=s.by;o.rotation.z+=s.bz}};
+
+// ---- Bending: a card in the air is swapped for a sheet that can flex, and gets its stiff shape back when it lies still ----
+const CW=1.156,CH=2.11,CR=.07;
+// Rows and columns are moved so that the corners are round. g is the face, b the back, which is the same sheet seen from behind
+const sheets=still?[]:Array.from({length:6},()=>{const[g,b]=[0,1].map(()=>new T.PlaneGeometry(CW,CH,6,12)),n=91,at=[];
+  for(let i=0;i<n;i++){const c=i%7-3,r=6-Math.floor(i/7),e=6-Math.abs(r),y=Math.sign(r)*(e===0?CH/2:e===1?CH/2-CR*.293:Math.abs(r)/4*(CH/2-CR)),w=CW/2-(e===0?CR:e===1?CR*.293:0),x=c/3*w;at.push(x,y);for(const q of[g,b])q.attributes.uv.setXY(i,x/CW+.5,y/CH+.5)}return{g,b,at,o:null}});
+const flex=(o,v=0)=>{let s=sheets.find(q=>q.o===o);if(!s){s=sheets.find(q=>!q.o);if(!s||!o?.parent||o.userData.burnt)return null;const f=o.children[1];Object.assign(s,{o,f,r:o.children[2],home:f.geometry,cast:f.castShadow,k:0,v:0,twist:0,tv:0,pull:0,turn:0,quiet:0});f.geometry=s.g;s.r.geometry=s.b;f.castShadow=true;o.children[0].visible=false;if(o.userData.sheen)o.userData.sheen.visible=false}s.v+=v;return s};
+const stiff=s=>{s.f.geometry=s.r.geometry=s.home;s.f.castShadow=s.cast;if(!s.o.userData.burnt)s.o.children[0].visible=s.o.children[2].visible=true;if(s.o.userData.sheen)s.o.userData.sheen.visible=true;if(crossed(s.o))for(const N of s.o.children.slice(5,8))N.rotation.set(0,0,0);s.o=null};
+const runBend=dt=>{for(const s of sheets){if(!s.o)continue;if(!s.o.parent){stiff(s);continue}
+  // k is the bow along the card, twist lets one corner lag; both spring towards what the flight asks for
+  for(let i=0,n=parts(dt),h=dt/n;i<n;i++){s.v+=(s.pull-s.k)*520*h;s.v*=Math.exp(-h*13);s.k+=s.v*h;s.tv+=(s.turn-s.twist)*420*h;s.tv*=Math.exp(-h*12);s.twist+=s.tv*h}
+  const k=clamp(s.k,-.34,.34)*TUNE.bend,w=clamp(s.twist,-.3,.3)*TUNE.bend,p=s.g.attributes.position,n=s.g.attributes.normal,P=s.b.attributes.position,Q=s.b.attributes.normal;
+  for(let i=0;i<p.count;i++){const x=s.at[i*2],y=s.at[i*2+1];p.setXYZ(i,x,y*(1-k*k*.35),k*(y*y-.37)+w*x*y);const a=-w*y,b=-(2*k*y+w*x),l=1/Math.hypot(a,b,1);n.setXYZ(i,a*l,b*l,l);const A=w*y,B=-(2*k*y-w*x),m=1/Math.hypot(A,B,1);P.setXYZ(i,x,y*(1-k*k*.35),-(k*(y*y-.37)-w*x*y));Q.setXYZ(i,A*m,-B*m,m)}p.needsUpdate=n.needsUpdate=P.needsUpdate=Q.needsUpdate=true;
+  if(crossed(s.o)){const y=CH/2-1079*CH/1168;for(const N of s.o.children.slice(5,8))N.rotation.set(Math.asin(k*(y*y-.37)/y),-Math.asin(w*y),0)}s.quiet=!flights.has(s.o)&&Math.abs(s.k)+Math.abs(s.twist)+Math.abs(s.v)*.05+Math.abs(s.tv)*.05<.012?s.quiet+dt:0;if(s.quiet>.05)stiff(s)}};
+
+// Any card that is dealt, picked up or pulled about bends with the air: its ends lag behind the way it moves. The cards in runFlights do that themselves
+const runMoves=dt=>{if(still)return;for(const s of sheets)if(s.o&&!flights.has(s.o))s.pull=s.turn=0;for(const o of held.values()){const u=o.userData,p=o.position,vx=(p.x-(u.wx??p.x))/Math.max(dt,.004),vy=(p.y-(u.wy??p.y))/Math.max(dt,.004),v=Math.hypot(vx,vy);u.wx=p.x;u.wy=p.y;if(flights.has(o)||v>90||u.burnt||!o.visible)continue;
+  const s=sheets.find(q=>q.o===o)||(v>2.6?flex(o):null);if(s){s.pull=clamp(-vy*.02-Math.abs(vx)*.012,-.24,.24);s.turn=clamp(vx*.022,-.2,.2)}}};
+
+// ---- Glint: light running across a card ----
+const glints=[];const glint=(o,c=WHITE,d=.6)=>{if(still||!o)return;const m=new T.Mesh(o.children[1].geometry,glintMaterial(T,c));m.position.z=.008;m.renderOrder=3;o.add(m);glints.push({m,t:0,d})};
+
+// ---- Cards in flight ----
+const flights=new Map(),queue=[],WARM=[1,.72,.4];let smearN=0;// queue: weights not yet in their pan
+const fly=(o,q)=>{o.userData.wait=0;if(!still)flex(o,-2.4);flights.set(o,{t:0,p0:o.position.clone(),r0:[o.rotation.x,o.rotation.y,o.rotation.z],s0:o.scale.x,tw:rnd(.16,-.16),...q})};
+const at_=i=>S().sp[i];
+on('card.lay',({id,c,i,did,got,last})=>{const o=held.get(id);hurry++;if(!o)return;const f={id,c,w:c.w||0,last,to:null,air:null,did,got};if(got>0){f.count=laidCount(f);if(!still){owing.set(id,got-chainOf(id));wait(6).then(()=>owing.delete(id))}}if(c.w||!still)queue.push(f);if(last)final={t:0,since:0,settled:false};
+  o.userData.landed=1;if(still){emit('card.land',{id,c,i,last,obj:o});acted(f,i);return}
+  const n=Math.abs(f.w);fly(o,{d:TUNE.flight+n*.012+(last?.1:0),h:.55+n*.05+(last?.35:0),z:1.5+(last?.8:0),at:()=>{const[x,y,z,s]=lay().spot(i);return[x,y,z,s,-.13]},end:()=>landed(o,f,i)})});
+on('scales.move',d=>{const f=queue[queue.length-1];if(f){f.to=d.to;f.round=d.round||0}else turn(d.round)});
+on('card.cut',({id,c,by})=>{const f=queue[queue.length-1];if(f&&f.id===by)(f.cut||=[]).push([id,c]);else acts.slash(id,by).then(()=>burn(id,c))});
+const landed=(o,f,i)=>{const n=Math.abs(f.w),[x,y,,s]=lay().spot(i),b=y-1.055*s,z=lay().spot(i)[2];
+  emit('card.land',{id:f.id,c:f.c,i,last:f.last,obj:o});kick(.13+n*.032);jolt(o,{wx:-2.2-n*.35,wz:rnd(1.6,-1.6),vy:-1.2});
+  S().sp.map((id,j)=>[id,j]).forEach(([id,j])=>{const q=held.get(id);if(q&&q!==o){const k=1/(1+Math.abs(i-j));jolt(q,{vy:(.5+n*.13)*k,wz:rnd(1.4,-1.4)*k,wx:-1.2*k});if(n>=5&&k>=.5)flex(q,1.6+n*.2)}});
+  puff(x-.6*s,x+.6*s,b+.05,z+.25,10+n*3);if(n>=5)burst(v3(x,b+.1,z+.3),n*3,GOLD,{speed:3,up:2,life:.5});
+  gust=Math.max(gust,.25+n*.07);if(n>=6||f.last)hitstop(.05);f.air=0;if(f.c.m)laid(o,f,i);else if(f.c.e)court(o,f,i);acted(f,i)};
+// ---- Saying what a card just did: a label on the card itself, and a glow round it ----
+// The outline of a card with another lying across it, e outside both, corners as round as r: [x, y, how round], counterclockwise
+const crossed=o=>!!o.userData.k?.includes('+'),crossPath=(e,r)=>{const a=CW/2+e,b=CH/2+e,x=ARM.x+e,u=ARM.y+ARM.h+e,d=ARM.y-ARM.h-e;return[[a,-b,r],[a,d,.02],[x,d,r],[x,u,r],[a,u,.02],[a,b,r],[-a,b,r],[-a,u,.02],[-x,u,r],[-x,d,r],[-a,d,.02],[-a,-b,r]]},
+  trace=(g,l)=>{l.forEach(([x,y,r],i)=>{const n=l.length,A=l[(i+n-1)%n],B=l[(i+1)%n],to=P=>{const h=Math.hypot(P[0]-x,P[1]-y);return[x+(P[0]-x)/h*r,y+(P[1]-y)/h*r]},p=to(A),q=to(B);i?g.lineTo(...p):g.moveTo(...p);g.quadraticCurveTo(x,y,...q)});return g};
+const halo2=(()=>{let h;return()=>h??=(()=>{const P=124,w=Math.ceil(ARM.x*2*P+68),k=Math.ceil(CH*P+68),c=document.createElement('canvas');c.width=w;c.height=k;const g=c.getContext('2d');g.setTransform(P,0,0,-P,w/2,k/2);g.strokeStyle='#fff';g.lineWidth=5/P;g.shadowColor='#fff';for(const b of[26,16,6]){g.shadowBlur=b;g.beginPath();trace(g,crossPath(0,.08));g.closePath();g.stroke()}g.shadowBlur=0;g.globalCompositeOperation='destination-out';g.beginPath();trace(g,crossPath(-.026,.06));g.closePath();g.fill();return{g:new T.PlaneGeometry(w/P,k/P),t:new T.CanvasTexture(c)}})()})();
+const halo=(()=>{const c=document.createElement('canvas');c.width=192;c.height=320;const g=c.getContext('2d'),r=q=>{g.beginPath();g.roundRect(q,q,192-q*2,320-q*2,12);g.stroke()};g.strokeStyle='#fff';g.lineWidth=5;g.shadowColor='#fff';for(const b of[26,16,6]){g.shadowBlur=b;r(30)}g.globalCompositeOperation='destination-out';g.beginPath();g.roundRect(33,33,126,254,10);g.fill();const t=new T.CanvasTexture(c);return{g:new T.PlaneGeometry(CW*192/130,CH*320/258),t}})(),halos=[];
+const ringed=(o,c,d=.7)=>{if(!o)return;const old=halos.find(h=>h.o===o);if(old){old.t=0;old.d=d;old.m.material.color.setRGB(...c);return}const q=crossed(o)?halo2():halo,m=new T.Mesh(q.g,new T.MeshBasicMaterial({map:q.t,color:new T.Color(...c),transparent:true,blending:T.AdditiveBlending,depthTest:false,depthWrite:false}));m.renderOrder=6;m.position.z=.01;o.add(m);halos.push({o,m,t:0,d})};
+const runHalos=dt=>{for(let i=halos.length;i--;){const h=halos[i];h.t+=dt;const k=Math.min(1,h.t/h.d);h.m.material.opacity=k<.6?1:(1-k)/.4;if(k>=1){h.m.removeFromParent();h.m.material.dispose();halos.splice(i,1)}}};
+const HUE={points:'pt',balance:'cl',times:'tm'};
+// p is a place on the stage, small the line above the amount. kind colours it: pt, cl, tm or no.
+const label=(p,text,kind='',small='',d=.95)=>{text=/^[+×]?[\d.]+[kMB]?(?= points?$|$)|^Nothing pays$/.exec(text)?.[0];small='';if(!text)return;const e=document.createElement('div');e.className='jhit '+kind;if(small){const s=document.createElement('small');s.innerHTML=ctx.sym(small);e.append(s)}if(text){const s=document.createElement('span');s.innerHTML=/\blir[ae]\b/.test(text)?ctx.sym(text):'';e.append(...s.innerHTML?s.childNodes:[text])}ctx.stage.append(e);const h=e.offsetWidth/2+6,W=ctx.stage.clientWidth;e.style.left=clamp(p[0],h,Math.max(h,W-h))+'px';e.style.top=Math.max(e.offsetHeight/2+4,p[1])+'px';wait(d).then(()=>{e.classList.add('off');setTimeout(()=>e.remove(),still?0:220)});return e};
+const overSpot=i=>{const[x,y,z,s]=lay().spot(i);return ctx.toScreen(x,y+.78*s,z+.6)},overFrame=i=>{const[x,y,s]=lay().frame(i);return ctx.toScreen(x,y-(ctx.stage.classList.contains('tall')?.45/* clear of the words under the card */:.86)*s,-2.4)};
+const times=new Map();on('client.in',()=>{times.clear();combo.close()});
+// ---- What a card earns, counted on the card itself ----
+// A count is {own: the card's number, hits: [{id: a card, or at: a place on the stage, n: what it adds to the times, col}], start: the first of the hits brings the number itself, by: cards that light along, all: what it pays}. No words: the light says why
+const laidIds=s=>s.sp.slice(),side=(s,l)=>{const a=[...laidIds(s),...s.slots];return[...l].sort((p,q)=>a.indexOf(p)-a.indexOf(q))};
+const hitsOf=(s,c,p)=>[...side(s,p.suits||[]).map(id=>({id,n:p.each,col:COURT['wcsp'[c.s]]}))];
+const boosts=(l,all)=>l?.length&&l.reduce((a,[,n,x])=>a+n*x,0)===all?{boost:l,all}:null;
+const sumOf=q=>q.hits.reduce((a,h)=>a+h.n,q.start?0:q.own);
+// What the streaks of this reading pay. It is held back while cards are laid and counted first of all once the last one lies
+const chainOf=id=>(S().rows||[]).reduce((a,r)=>a+(r[0]===id?r[2]:0),0),chains=()=>{const l=[];for(const[id,ids,n]of S().rows||[]){let g=l.find(g=>g.ids.at(-1)===ids.at(-1));if(!g)l.push(g={ids:[...ids],pay:new Map(),all:0});g.ids.push(id);g.pay.set(id,n);g.all+=n}return l};
+// Taken down as the card is laid, since the next one may be laid while this one is still in the air
+const laidCount=f=>{const s=S(),c={...s.all[f.id],w:f.c.w},all=f.got-chainOf(f.id);
+  if(!f.w)return{own:all,hits:[],all};
+  const p=s.pay,q=p&&{own:p.own,hits:hitsOf(s,c,p),all};return q&&sumOf(q)===all?q:{own:all,hits:[],all}};
+// What a frame pays as it fires. e is from the rules, up its points
+const frameCount=(e,up)=>{const s=S(),c=s.all[e.id],spots=(e.why||[]).filter(i=>i>=0&&s.sp[i]).map(at_),one={own:up,hits:[],by:spots,all:up};const up_=boosts(e.boost,up);if(up_)return up_;if(!c||e.again?.length)return{...one,by:[]};
+  if(c.m)return one;
+  return one};
+const owing=new Map(),counts=new Set();let hurry=0;ctx.due=()=>{let n=0;for(const v of owing.values())n+=v;const s=S();if(s.ph==='play'||fire.pot(s.res)===undefined)for(const r of s.rows||[])n+=r[2];return n};on('client.in',()=>owing.clear());
+let focus=null;// the cards that a count is about, bright while the rest of the table is dim
+// One card steps forward as it counts
+const stepUp=(id,col,k=0)=>{const o=held.get(id),j=S().slots.indexOf(id);if(o){o.userData.pop=.9;ringed(o,col,.7);glint(o,col,.35);jolt(o,{vy:2.2,wz:k%2?-.8:.8})}if(j>=0){frameGlow[j]=1;knock[j].v+=k%2?-1.2:1.2}};
+// What a Major brings out of the cards already laid. Each number stays on its card until the sum lands at the Major
+const boostUp=async(at,{boost,all},pause,brisk)=>{const els=new Map(),W=ctx.stage.clientWidth;
+  for(const[k,[id,n,x]]of boost.entries()){const p=whence(id);let r=els.get(id);if(!r){const e=document.createElement('div'),z=document.createElement('div'),a=document.createElement('span'),b=document.createElement('span');e.className='jhit pt jup jsm';b.className='jx';z.append(a,b);e.append(z);ctx.stage.append(e);els.set(id,r={e,z,a,b,v:0})}
+    const{e,z,a,b}=r;b.hidden=false;const more=r.v>0;a.textContent=more?short(r.v):'+'+short(n*x);b.hidden=!more;b.textContent='+'+short(n*x);const h=e.offsetWidth/2+4;if(p){e.style.left=clamp(p[0],h,W-h)+'px';e.style.top=p[1]+'px'}stepUp(id,GOLD,k);thump(more?b:a,1.5+Math.min(.7,k*.14),k%2?5:-5);kick(Math.min(.3,.06+k*.04));const q=Math.max(.6,.9**k);if(!brisk)await pause(.2*q);
+    r.v+=n*x;if(more){if(!brisk)z.animate([{transform:'none'},{transform:'scaleX(.35)',filter:'brightness(2.4)',opacity:.5}],{duration:90,easing:'ease-in'});if(!brisk)await pause(.09);b.hidden=true;a.textContent=short(r.v);thump(a,1.35);if(!brisk)await pause(.1*q)}}
+  await pause(brisk?.4:.12);for(const{e}of els.values()){e.classList.add('off');wait(.25).then(()=>e.remove())}};
+// A card's own number goes up, on the card: what it was turns into what it is now
+const GREEN=[.62,1,.42],rise=async(id,p,a,b,rate)=>{const o=held.get(id),e=document.createElement('div'),z=document.createElement('div'),s=document.createElement('span');e.className='jhit pt jup jgrow';s.textContent=short(a);z.append(s);e.append(z);ctx.stage.append(e);const h=e.offsetWidth/2+6,W=ctx.stage.clientWidth;e.style.left=clamp(p[0],h,W-h)+'px';e.style.top=p[1]+'px';
+  await wait(.2*rate());s.textContent=short(b);thump(s,1.8,4);if(o){ringed(o,GREEN,.7);o.userData.pop=.9;jolt(o,{vy:2});const[x,y,q]=o.position.toArray();if(!still)burst(v3(x,y,q+.3),12,GREEN,{speed:2,up:1.6,life:.6,size:.045})}await wait(.55*Math.max(.5,rate()));e.classList.add('off');wait(.25).then(()=>e.remove())};
+const whence=id=>{const j=S().slots.indexOf(id);if(j>=0)return overFrame(j);const i=acts.placeOf(id);return i<0?null:overSpot(i)};
+// Counts at a place on the stage: the number, its times climbing, and the hit that joins them. me: the card. rate() shortens it: a tap, or the pace of the frames
+const addUp=(at,q,{me,rate=()=>1,flies}={})=>{const run=(async()=>{const{hits=[],all}=q,own=q.own??all,pause=t=>wait(t*rate()),lift=q.boost,/* deep in a long row the matches light together */brisk=rate()<.3;if(still){label(at,`+${short(all)}`,'pt','',1.6);await wait(.3);return}
+  if(lift){focus=new Set([me,...lift.map(b=>b[0])]);await boostUp(at,q,pause,brisk)}
+  const e=document.createElement('div'),z=document.createElement('div'),a=document.createElement('span'),b=document.createElement('span');e.className='jhit pt jup';b.className='jx';b.hidden=true;a.textContent=short(own);z.append(a,b);e.append(z);e.hidden=true;ctx.stage.append(e);
+  const spot=()=>{const h=e.offsetWidth/2+6,W=ctx.stage.clientWidth;e.style.left=clamp(at[0],h,Math.max(h,W-h))+'px';e.style.top=Math.max(e.offsetHeight/2+4,at[1])+'px'},o=()=>me&&held.get(me);
+  const show=()=>{e.hidden=false;spot();thump(a,1.35);if(o()){ringed(o(),GOLD,.45);jolt(o(),{vy:1.2})}kick(.04)},mine=focus=q.boost?focus:hits.length||q.by?.length?new Set([me,...hits.map(h=>h.id),...q.by||[]]):null;
+  if(q.by?.length){q.by.forEach((id,k)=>stepUp(id,GOLD,k));await pause(.12)}
+  if(!q.start){show();await pause(hits.length?.26:.12)}
+  if(q.boost){const g=Math.min(1,q.boost.length/5);thump(a,1.5+g*.6,3);kick(.14+g*.25);hitstop((.03+g*.03)*rate());const m=o();if(m){const[X,Y,Z]=m.position.toArray();rings.add(X,Y,Z+.12,(.9+g*.5)*m.scale.x,GOLD,.45);burst(v3(X,Y+.2,Z+.3),14+q.boost.length*4,GOLD,{speed:2.6,up:1.3,life:.6,size:.045})}}
+  let x=q.start?0:own;for(const[k,h]of hits.entries()){if(h.id)stepUp(h.id,h.col,k);else{const t=h.at?.();if(t){flash(v3(t.x,t.y,t.z+.6),22);rings.add(t.x,t.y,t.z+.5,.7*t.s,h.col,.45)}}if(!brisk)await pause(.06);x+=h.n;
+    if(e.hidden)show();else{b.hidden=false;b.textContent='+'+short(x-own);b.style.fontSize=1+Math.min(.5,k*.12)+'em';spot();thump(b,1.5+Math.min(.9,k*.14),k%2?5:-5);kick(Math.min(.4,.07+k*.045));const m=o();if(m){const[X,Y,Z]=m.position.toArray();ringed(m,h.col,.45);rings.add(X,Y,Z+.12,(.65+k*.1)*m.scale.x,h.col,.35);jolt(m,{vy:1+k*.35,wz:(k%2?-1:1)*(.3+k*.15)})}}
+    if(!brisk||k===hits.length-1)await pause(.2*Math.max(.55,.9**k))}
+  // the two crash together into what the card pays
+  if(x>own){await pause(.1);const d=.2*rate();z.animate([{transform:'none'},{transform:'scale(1.1)',offset:.5},{transform:'scaleX(.35)',filter:'brightness(2.4)',opacity:.5}],{duration:d*1000,easing:'ease-in',fill:'forwards'});await wait(d);z.getAnimations().forEach(n=>n.cancel());const g=Math.min(1,hits.length/5);b.hidden=true;a.textContent=short(x);a.style.fontSize=1.12+g*.4+'em';spot();thump(a,1.5+g*.7,hits.length%2?3:-3);kick(.16+g*.3);hitstop((.03+g*.04)*rate());
+    const m=o();if(m){const[X,Y,Z]=m.position.toArray();ringed(m,GOLD,.6);jolt(m,{vy:2+g*2});rings.add(X,Y,Z+.12,(.9+g*.6)*m.scale.x,GOLD,.45);burst(v3(X,Y+.2,Z+.3),12+hits.length*6,GOLD,{speed:2.4+g*1.6,up:1.3,life:.6,size:.045})}}
+  // what a Major gave for being laid comes on top
+  if(x!==all){await pause(.24);a.textContent=short(all);spot();thump(a,1.3)}
+  await pause(flies?.2:.32);if(focus===mine)focus=null;if(flies){/* the number itself goes on to the total */flying=e;return}e.classList.add('off');wait(.25).then(()=>e.remove());const p=fire.plate(1);burst(v3(p.x,p.y,p.z+.2),8+Math.min(16,all>>1),GOLD,{speed:2.4,up:.9,life:.45,size:.04});kick(.08)})();counts.add(run);run.finally(()=>counts.delete(run));return run};
+// A streak is counted: light runs from card to card in the order they were laid, each says what it adds, and those run together into one number. Longer ones hit harder. Returns where that number stands
+const streakUp=async(g,rate)=>{const s=S(),n=g.ids.length,big=Math.min(1,(n-1)/4),lt=s.all[g.ids.at(-1)].w>0,col=lt?LIGHT:DARK,rgb=lt?'255,226,160':'150,175,255',mine=focus=new Set(g.ids),W=ctx.stage.clientWidth,els=[];let was=null;emit('streak.count',{n,all:g.all});
+  if(still){const p=whence(g.ids.at(-1))||overSpot(2);for(const id of g.ids){const o=held.get(id);if(o)ringed(o,col,1)}label(p,`+${short(g.all)}`,'pt','',1);await wait(1);focus=null;return p}
+  for(const[k,id]of g.ids.entries()){const p=whence(id)||was||overSpot(2),o=held.get(id);if(was){ui.comet(was,p,.12*rate(),rgb,.7);await wait(.11*rate())}was=p;
+    if(o){ringed(o,col,1.1+n*.12);glint(o,col,.35);o.userData.pop=.7+k*.12;jolt(o,{vy:1.6+k*.6,wz:(k%2?-.5:.5)*(1+k*.3)});const[x,y,z]=o.position.toArray();rings.add(x,y,z+.12,(.65+k*.12)*o.scale.x,col,.4);burst(v3(x,y+.6,z+.3),4+k*5,col,{speed:1.8+k*.4,up:1.2,life:.55,size:.04})}kick(.04+k*.05);
+    const pay=g.pay.get(id);if(pay){const e=document.createElement('div'),z=document.createElement('div');e.className='jhit pt jup jsm';z.textContent='+'+short(pay);z.style.fontSize=1+k*.1+'em';e.append(z);ctx.stage.append(e);const h=e.offsetWidth/2+4;e.style.left=clamp(p[0],h,W-h)+'px';e.style.top=p[1]+'px';els.push({e,z});thump(z,1.45+k*.15,k%2?4:-4)}
+    await wait((pay?Math.max(.15,.25-k*.025):.1)*rate())}
+  const at=els.map(({e})=>[parseFloat(e.style.left),parseFloat(e.style.top)]),to=[at.reduce((a,p)=>a+p[0],0)/at.length,Math.min(...at.map(p=>p[1]))],last=els.at(-1);
+  if(els.length>1){await wait(.14*rate());await tween(.2*rate(),t=>els.forEach(({e},i)=>{const k=t*t*t;e.style.left=lerp(at[i][0],to[0],k)+'px';e.style.top=lerp(at[i][1],to[1],k)+'px'}));for(const q of els)if(q!==last)q.e.remove();
+    last.z.textContent=short(g.all);last.z.style.fontSize=1.2+big*.6+'em';{const h=last.e.offsetWidth/2+6;last.e.style.left=clamp(to[0],h,Math.max(h,W-h))+'px'}thump(last.z,1.5+big*.8,3);kick(.12+big*.32);hitstop((.02+big*.05)*rate());ui.pop(to,8+Math.round(big*18),rgb);
+    for(const[k,id]of g.ids.entries()){const o=held.get(id);if(o)jolt(o,{vy:1.2+big*2.4,wz:k%2?-.8:.8})}}
+  await wait((.22+big*.14)*rate());if(focus===mine)focus=null;flying=last.e;return to};
+const acted=(f,i)=>{acts.landed(f,held.get(f.id),i);const row=(f.did||[]).some(d=>d[0]==='spot'&&d[1]===i&&/^Streak/.test(d[2]));
+  if(row){const n=(S().pay?.ids?.length||0)+1;times.set(i,n);emit('row.grow',{n,i,side:f.w>0?1:0,gap:.13});const c=f.w>0?LIGHT:DARK;[...side(S(),S().pay?.ids||[]),f.id].forEach((id,k)=>wait(still?0:k*.07).then(()=>{const o=held.get(id);if(o)ringed(o,c,.6)}))}
+  // a card laid while this one still counts hurries it along
+  if(f.count){const mine=hurry;wait(still?0:.1).then(()=>addUp(overSpot(i),f.count,{me:f.id,rate:()=>hurry>mine?.4:1})).then(()=>owing.delete(f.id))}
+  for(const[where,j,text]of f.did||[]){const mine=where==='spot'&&j===i;if(mine&&(row||f.got))continue;const o=held.get(where==='spot'?mine?f.id:S().sp[j]:S().slots[j]);if(!o)continue;ringed(o,mine||where==='spot'?COURT[S().all[mine?f.id:S().sp[j]].e?.[1]]||GOLD:GOLD,1.1);if(!mine){o.userData.pop=.8;glint(o,GOLD,.45)}
+    if(where==='slot'){frameGlow[j]=.8;knock[j].v+=1.4;show_(S().all[S().slots[j]].m,j,o,.7)}
+    else if(!mine&&S().all[S().sp[j]].m)show_(S().all[S().sp[j]].m,-1,o,.7,1,spotAt(j));}};
+// ---- Face cards act as they land, besides throwing their weight ----
+const COURT={w:[1,.5,.16],c:[1,.36,.42],s:[.5,.66,1],p:[1,.8,.3]},HEX={w:'#ff8a3a',c:'#ff6a78',s:'#88a8ff',p:'#ffd060'};
+const court=(o,f,i)=>{const[e]=[f.c.e],col=COURT[e[1]],rank='fcqk'.indexOf(e[0]),[x,y,z,s]=lay().spot(i),from=aim;
+  emit('court.act',{key:e,id:f.id,c:f.c,i,rank,from,to:aim});glint(o,col,.5);flash(v3(x,y,z+1.2),26+rank*9,HEX[e[1]]);rings.add(x,y,z+.12,(.85+rank*.14)*s,col,.5);burst(v3(x,y,z+.3),16+rank*8,col,{speed:3+rank*.6,up:1.4,life:.8,size:.05});o.userData.pop=.6;kick(.12+rank*.05);
+  if(aim!==from){vel+=Math.sign(aim-from)*(2+Math.abs(aim-from)*.8);dip.v-=1;const[rx,ry]=lay().rig;ui.comet(ctx.toScreen(x,y,z),ctx.toScreen(rx,ry,-.5),.24,'255,220,150')}
+  if(e==='cp'){const q=w.plate.getWorldPosition(v3());ui.comet(ctx.toScreen(x,y,z),ctx.toScreen(q.x,q.y,q.z),.3,'255,205,110')}
+  for(const[id,c]of f.cut||[])wait(.1).then(()=>acts.slash(id,f.id)).then(()=>burn(id,c))};
+// ---- Each Major's own show: its light, what it throws, and how its card moves ----
+// in frame slot, or at a place in the reading, [x, y, size, how much nearer than a frame]
+const spotAt=i=>{const[x,y,z,s]=lay().spot(i);return[x,y,s,z+2.86]};
+const show_=(key,slot,o,a=1,chain=1,place)=>{const m=MAJOR[key];if(!m)return;const[x,y,s,near=0]=place||[...lay().frame(slot).slice(0,3)],p=v3(x,y,near-2.4);looks.major(key,x,y,near-2.5,s,Math.min(1.35,a*(1+(chain-1)*.12))*TUNE.looks);if(still)return;flash(p,(34+chain*7)*a,m.l);perform(o,m.act);
+  for(const[c,n]of m.bits)for(let i=N(n*a*(1+chain*.12));i--;){const e=rnd()<.5,sx=(e?(rnd()<.5?-1:1)*.62:rnd(.6,-.6))*s,sy=(e?rnd(1.05,-1.05):(rnd()<.5?-1:1)*1.1)*s,q=m.o,v=(q.speed||4)*rnd(.75,.2);P.add({x:x+sx,y:y+sy,z:near-2.42,vx:sx*v+rnd(.5,-.5),vy:sy*v*.7+(q.up??1)*rnd(1,.3),vz:rnd(1.8,.2),c,size:(q.size||.05)*rnd(1.4,.6),life:(q.life||.8)*rnd(1.2,.6),g:q.g??7,shape:q.shape??1,drag:1.5})}
+  for(let i=N((m.smoke||0)*a);i--;)P.add({x:x+rnd(.7,-.7)*s,y:y+rnd(1.1,-1.1)*s,z:near-2.55,vx:rnd(.5,-.5),vy:rnd(1,.2),vz:rnd(.4),c:[.3,.26,.24],size:rnd(.5,.22),life:rnd(1.8,.9),g:-.3,shape:3,drag:1.4,a:.2});
+  if(key==='tower'){kick(.3);roll=.008}};
+// A Major laid in the reading: its own show, right where it lies
+const laid=(o,f,i)=>{const[x,y,z,s]=lay().spot(i);emit('major.lay',{key:f.c.m,id:f.id,c:f.c,i});glint(o,GOLD,.55);rings.add(x,y,z+.12,1.1*s,GOLD,.5);kick(.3);show_(f.c.m,-1,o,.75,1,spotAt(i));acts.hung(f.c.m,-1)};
+on('major.hang',({id,c,slot})=>{const o=held.get(id);if(!o||slot<0)return;if(still){emit('frame.knock',{slot});return}
+  o.userData.t=1;glint(o,GOLD,.55);fly(o,{d:.62,h:.2,z:3.4,big:.35,at:()=>{const[x,y,s]=lay().frame(slot);return[...ctx.room.seat(x,y),s,0]},end:()=>{
+    const[x,y,s]=lay().frame(slot),p=v3(x,y,-2.6);emit('frame.knock',{slot,m:c.m});kick(.42);hitstop(.045);flash(p,45);rings.add(x,y,-2.55,1.1*s,GOLD,.5);
+    for(let k=N(46);k--;){const e=rnd(4)|0,u=rnd(1,-1),X=e<2?u*.75*s:(e===2?1:-1)*.75*s,Y=e<2?(e?1:-1)*1.2*s:u*1.2*s;P.add({x:x+X,y:y+Y,z:-2.5,vx:X*rnd(3.4,1),vy:Y*rnd(2.4,.6)+.6,vz:rnd(2.4,.3),c:GOLD,size:rnd(.06,.025),life:rnd(.9,.3),g:6,shape:1,drag:1.6})}
+    puff(x-.7*s,x+.7*s,y+1.1*s,-2.5,9,.22);wait(.12).then(()=>{if(S().slots[slot]===id)show_(c.m,slot,held.get(id),.75);acts.hung(c.m,slot)});knock[slot].v+=(slot%2?-1:1)*rnd(2.6,1.9);knock.forEach((q,j)=>{if(j!==slot)q.v+=rnd(.7,-.7)});glint(o)}})});
+// A number or court card in a frame does its usual thing as the reading ends. The last one to act decides it
+on('frame.act',({slot,id,c,text,points,from,to,last})=>{if(last){final={t:0,since:0,settled:false,drop:true};hitstop(.05)}
+  const o=held.get(id),col=c.m?GOLD:c.e?COURT[c.e[1]]:c.w>0?LIGHT:DARK,[x,y,s]=lay().frame(slot),at=ctx.toScreen(x,y,-2.4);frameGlow[slot]=1;knock[slot].v+=(slot%2?-1:1)*1.6;kick(.14);
+  if(o){o.userData.pop=1;ringed(o,col,.8);glint(o,col,.45)}label(overFrame(slot),points?`+${points} points`:text,points?'pt':'no',points&&text!==`+${points} points`?text:'',.7);
+  if(!still)rings.add(x,y,-2.55,1.05*s,col,.45);if(to!==from){moving=true;vel+=Math.sign(to-from)*(2+Math.abs(to-from)*.8);dip.v-=1;const[rx,ry]=lay().rig;if(!still)ui.comet(at,ctx.toScreen(rx,ry,-.5),.24,'255,220,150')}
+  if(c.e)emit('court.act',{key:c.e,id,c,i:-1,rank:'fcqk'.indexOf(c.e[0]),from,to});else if(c.m)show_(c.m,slot,o,.6);else emit('weight.land',{id,w:c.w,side:to>from?1:0,obj:null})});
+on('offer.take',({c,i})=>{/* into the deck */const o=held.get('o'+i);if(!o||still)return;glint(o,GOLD,.3);fly(o,{d:.38,h:.9,z:0,trail:c?.m?GOLD:c?.e?COURT[c.e[1]]:c?.w>0?LIGHT:DARK,at:()=>{const q=ctx.pile();return[...q.at,q.s,q.turn[0]]},end:()=>{jolt(ctx.deck,{vy:-.6,wz:.5});kick(.12);const[x,y,z]=ctx.pile().at;puff(x-.6,x+.6,y-.2,z+.9,8)}})});
+// The Hourglass stops a reading with no card in the air, so the scales settle at once
+on('reading.stop',()=>{final={t:0,since:0,settled:false,drop:true}});
+on('shop.buy',({c,i})=>{const o=c&&[...held].find(([k])=>typeof k==='string'&&k.startsWith('s'+i+(c.m||c.e)))?.[1];if(!o||still)return;glint(o,GOLD,.3);fly(o,{d:.38,h:.9,z:0,trail:GOLD,at:()=>{const q=ctx.pile();return[...q.at,q.s,q.turn[0]]},end:()=>{}})});
+// A client pays: silver coins run from the line that says so to the counter, which counts up as they land
+on('lire.pay',async({n})=>{const e=$('#lire'),s=S(),to=s.lire;if(!e||still||e.classList.contains('bypile'))return;/* coins/coins.js does it */e.innerHTML=ctx.lire(to-n);await wait(.4);const from=$('#panel .pay');
+  for(let i=0;i<n;i++){if($('#panel').hidden||S()!==s)break;const a=from&&mid(from);if(a)ui.comet(a,mid(e),.42,'222,232,238',.5);wait(.42).then(()=>{if($('#panel').hidden||S()!==s)return;e.innerHTML=ctx.lire(to-n+i+1);thump(e,1.35);ui.pop(mid(e),4,'222,232,238')});await wait(.11)}});
+on('trinket.break',({x,y,z})=>{kick(.5);if(still)return;const p=v3(x,y,z+.4);flash(p,40,'#bfefff');burst(p,70,[.7,.95,1],{speed:4.5,up:2,life:1,size:.07})});
+on('trinket.use',({key,id})=>{const q=ctx.trinket(key);if(!q)return;if(!still){flash(v3(q.x,q.y,q.z+.6),24);rings.add(q.x,q.y,q.z+.5,.7*q.s,GOLD,.45)}const o=id&&held.get(id);if(o){o.userData.pop=.7;glint(o,GOLD,.45);ringed(o,GOLD,.7)}});
+const runFlights=dt=>{for(const[o,f]of flights){if(!o.parent){flights.delete(o);looks.smear(f.n??0,0,0,0,1,1,WARM,0);f.end();continue}f.t+=dt/f.d;const t=Math.min(1,f.t),[x,y,z,s,rx]=f.at(),a=.58,p=f.p0,xt=outC(Math.min(1,t/.74));
+  // up and over, a beat at the top, then down hard
+  const top=Math.max(y+f.h,p.y*.3+y*.7+f.h),Y=t<a?lerp(p.y,top,Math.sin(t/a*Math.PI/2)):lerp(top,y,((t-a)/(1-a))**2.4),air=Math.sin(Math.min(1,t/.96)*Math.PI);
+  o.position.set(lerp(p.x,x,xt),Y,lerp(p.z,z,t<a?t/a*.45:.45+.55*((t-a)/(1-a))**2)+air*f.z);
+  o.scale.setScalar(lerp(f.s0,s,t)*(1+air*(f.big??.09)));
+  o.rotation.set(lerp(f.r0[0],rx,t)-air*.42+Math.max(0,t-a)*.35*(1-t)*4,lerp(f.r0[1]%6.283,0,xt)+clamp((x-p.x)*.13,-.55,.55)*air,lerp(f.r0[2],o.userData.turn||0,t)+f.tw*air);
+  const sh=flex(o),vy=(Y-(f.y??Y))/Math.max(dt,.004),vx=(o.position.x-(f.x??o.position.x))/Math.max(dt,.004);f.y=Y;f.x=o.position.x;if(sh){sh.pull=clamp(-vy*.021,-.3,.3)*(t>.94?0:1);sh.turn=clamp(vx*.02,-.24,.24)*air}
+  looks.smear(f.n??=smearN++,x,o.position.y+.2*s,o.position.z-.06,CW*s*.96,2.5*s,f.streak||WARM,t>a&&t<1&&!f.trail?clamp(-vy*.022,0,.8):0);
+  if(f.trail&&t>.1)for(let i=N(3);i--;)P.add({x:o.position.x+rnd(.5,-.5),y:o.position.y+rnd(.8,-.8),z:o.position.z-.1,vx:0,vy:rnd(.5),vz:0,c:f.trail,size:rnd(.07,.03),life:rnd(.5,.2),g:1,shape:0,drag:1});
+  if(t>=1){o.position.set(x,y,z);o.scale.setScalar(s);o.rotation.set(rx,0,o.userData.turn||0);flights.delete(o);looks.smear(f.n,0,0,0,1,1,WARM,0);if(sh){sh.pull=sh.turn=0;sh.v+=5.5;sh.tv+=rnd(2.4,-2.4)}f.end()}}};
+
+// ---- Weights: thrown from the card to the pan ----
+const wp=v3(),wq=v3(),hop=new WeakMap();
+const runBalls=dt=>{w.pans.forEach((p,side)=>{for(const b of p.userData.balls){const d=b.userData,f=queue.find(q=>q.id===d.id);
+    if(!f){b.visible=true;const h=hop.get(b);if(h){h.v-=30*dt;h.y+=h.v*dt;if(h.y<0){h.y=0;h.v=Math.abs(h.v)>.7?-h.v*.38:0;if(!h.v)hop.delete(b)}b.position.y+=h.y}continue}
+    if(still){queue.splice(queue.indexOf(f),1);continue}
+    d.y=99;// holds the game's own drop back until the throw arrives
+    f.home??=[b.position.x,b.position.z];if(f.air===null){b.visible=false;continue}
+    const card=held.get(f.id);if(!f.from){f.from=card?card.position.clone():v3();f.from.z+=.35;glint(card,f.w>0?LIGHT:DARK,.4)}
+    f.air+=dt/(TUNE.toss+(f.last?.06:0));const t=Math.min(1,f.air);p.updateWorldMatrix(true,false);wp.set(f.home[0],d.rest,f.home[1]);p.localToWorld(wp);
+    wq.lerpVectors(f.from,wp,t);wq.y=lerp(f.from.y,wp.y+1.1,outC(Math.min(1,t/.6)));if(t>.6)wq.y=lerp(wp.y+1.1,wp.y,((t-.6)/.4)**2);wq.z+=Math.sin(t*Math.PI)*1.1;
+    const c=f.w>0?LIGHT:DARK;for(let i=N(3);i--;)P.add({x:wq.x+rnd(.1,-.1),y:wq.y+rnd(.1,-.1),z:wq.z-.05,vx:rnd(.4,-.4),vy:rnd(.4,-.4),vz:0,c,size:rnd(.12,.05),life:rnd(.42,.2),g:1.4,shape:0,drag:2});
+    p.worldToLocal(wq);b.visible=true;b.position.copy(wq);b.scale.setScalar(lerp(.35,1,Math.min(1,t*2)));
+    if(t>=1){b.position.set(f.home[0],d.rest,f.home[1]);b.scale.setScalar(1);d.y=0;queue.splice(queue.indexOf(f),1);dropped(b,p,side,f,wp)}}});
+  // a weight can vanish while in the air, when a game is restarted
+  for(let i=queue.length;i--;)if(!S().sp.includes(queue[i].id))queue.splice(i,1)};
+const dropped=(b,p,side,f,at)=>{const n=Math.abs(f.w);aim=f.to??S().b;turn(f.round);moving=true;vel+=n*(side?2.2:-2.2);pan[side].v-=2.8+n*.75;pan[1-side].v+=.9+n*.2;dip.v-=.9+n*.2;if(n>=3&&!f.last)hitstop(.016+n*.004);
+  emit('weight.land',{id:f.id,w:f.w,side,obj:b});kick(.1+n*.04);burst(at,7+n*3,f.w>0?LIGHT:DARK,{speed:1.6+n*.3,up:2,life:.55,size:.04});if(n>=4)rings.add(at.x,at.y,at.z+.6,.3+n*.07,f.w>0?LIGHT:DARK,.35);
+  for(const q of p.userData.balls)hop.set(q,{y:0,v:q===b?1.6:1+n*.16});if(f.last){hitstop(.07);final.drop=true}};
+
+// ---- The scales: juice owns their swing ----
+ctx.scales=()=>({show,vel:vel*.4});// the sound's creaks follow this needle, not the game's stand-in
+// The World: the needle goes round through the end of the dial and comes back in at the other. RING is one full turn, counted in the dial's steps.
+const RING=2*Math.PI/A(1);let round=false;const turn=n=>{if(!n||still)return;show-=n*RING;round=true};
+// how far the beam tips while the needle is under the dial: through level, to the other side
+const tip=v=>{const q=v-RING*Math.round(v/RING),e=Math.abs(q);return e<=15.6?q:Math.sign(q)*15.6*(1-(e-15.6)/(RING/2-15.6))};
+let moving=false,show=0,vel=0,aim=0,lastTick=0,tickAt=0,final=null,ready=false,resolveSettled=[];
+const pan=[{y:0,v:0},{y:0,v:0}],dip={y:0,v:0},knock=[0,1,2,3].map(()=>({a:0,v:0}));
+const spring=(s,k,d,dt)=>{const n=parts(dt),h=dt/n;for(let i=0;i<n;i++){s.v+=-s.y*k*h;s.v*=Math.exp(-h*d);s.y+=s.v*h}};
+const runScales=dt=>{const st=S();if(st.ph==='gain'||st.ph==='shop'){aim=0;final=null}else if(!queue.length)aim=ctx.shown().b;if(!ready){show=aim;ready=true}
+  const L5=final&&final.drop&&!final.settled;let k=TUNE.swing,d=TUNE.damp;if(L5){final.t+=dt;k=TUNE.lastSwing;d=fast?14:final.t<.35?6.5:6.5+(final.t-.35)*22}
+  if(still){show=aim;vel=0}else for(let i=0,n=parts(dt),h=dt/n;i<n;i++){vel+=(aim-show)*h*k;vel*=Math.exp(-h*d);show+=vel*h}
+  if(round&&Math.abs(show)<15.6)round=false;const v=round?show:clamp(show,-15.6,15.6),tilt=-tip(v)/15*.235,[,ry]=lay().rig;
+  spring(dip,430,14,dt);for(const p of pan)spring(p,400,11,dt);w.rig.position.y=ry+dip.y*.4;
+  w.beam.rotation.z=tilt;w.needle.rotation.z=-A(v);
+  w.pans.forEach((p,i)=>{const q=i?1:-1;p.position.set(Math.cos(tilt)*w.BL*q,Math.sin(tilt)*w.BL*q+pan[i].y,0);p.rotation.z=still?0:clamp(-vel*.0036,-.2,.2)+Math.sin(now*.9+i*2)*.006});
+  const r=Math.round(round?tip(show):show),sp=Math.abs(vel);if(r!==lastTick){if(Math.sign(r)!==Math.sign(lastTick)&&(r||lastTick)&&r!==0)emit('needle.cross',{to:Math.sign(r)});if(now-tickAt>.029){tickAt=now;emit('needle.tick',{v:r,speed:clamp(sp/100,0,1)})}lastTick=r}
+  if(moving&&!final&&!queue.length&&Math.abs(aim-show)<.2&&sp<.5){moving=false;emit('scales.settle',{b:st.b,goal:ctx.target(st.b),off:ctx.off(st.b),last:false})}
+  // the needle slides past the target in slow motion
+  slow=L5&&!fast&&!still&&!round&&ctx.off(show)<1.1&&final.t>.07&&final.t<.24?.5:1;
+  if(final&&!final.settled&&(still?!queue.length:final.drop&&final.t>.28&&Math.abs(aim-show)<.13&&sp<.45))settle()};
+const settle=()=>{const st=S(),off=ctx.off(st.b);final.settled=true;slow=1;emit('scales.settle',{b:st.b,goal:ctx.target(st.b),off,last:true});
+  const g=w.goal.getWorldPosition(v3());gemHit=off?(off<3?.45:0):1;const me=ctx.client();
+  if(!off){hitstop(.09);kick(.6);flash(g,42,'#ffb070');looks.nova(g.x,g.y,g.z+.4,3.1,[1,.62,.34],1.15,20);burst(g,90,GOLD,{speed:7,up:2,life:1.1,size:.06});burst(g,34,RED,{speed:4.5,up:1,life:.9,size:.08,shape:0,g:3});flare=1;jolt(me,{vy:3.2,wz:1.2})}
+  else if(off<3){kick(.2);flash(g,30,'#ff9a6a');burst(g,24,GOLD,{speed:3.5,life:.7});jolt(me,{vy:1.4})}
+  else{gust=1;roll=.012;for(let i=0;i<5;i++)jolt(me,{wz:i%2?-1:1.4});dip.v-=1.2;const[x,y]=lay().rig;puff(x-1.2,x+1.2,y-.2,.3,16,.25)}
+  const res=resolveSettled;resolveSettled=[];wait(still?.2:off?.25:.45).then(()=>res.forEach(r=>r()))};
+
+// ---- Room mood: candles, dimming, the push-in ----
+let tens=0,tensOn=false,gust=0,flare=0,gemHit=0,dark=0,rain=0;const out=[0,0,0],outTo=[0,0,0],keyBase=w.key.intensity;
+const shade=document.createElement('div');shade.id='j-tension';ctx.stage.append(shade);
+const runMood=dt=>{const st=S(),want=!!((st.ph==='play'&&st.sp.length===ctx.spots()-1)||ctx.shown()!==st||(final&&!final.settled));if(want!==tensOn){tensOn=want;emit('tension',{on:want})}
+  tens+=((want?1:0)*(TUNE.tension)-tens)*(1-Math.exp(-dt*(want?2.2:5)));if(still)tens=0;gust*=Math.exp(-dt*3.2);flare*=Math.exp(-dt*1.5);gemHit*=Math.exp(-dt*1.1);
+  let lit=0;w.candles.forEach((c,i)=>{out[i]+=(outTo[i]-out[i])*(1-Math.exp(-dt*7));const g=c.userData,k=(1-out[i])*(1-tens*.3)*(1+flare*.7);lit+=1-out[i];g.f.scale.x*=(1-out[i])*(1+gust*.25);g.f.scale.y*=(1-out[i])*(1-gust*.45)*(1-tens*.12)*(1+flare*.45);g.f.position.x=still?0:Math.sin(now*17+i*2)*gust*.06;g.o.material.opacity*=k*(1-gust*.3);if(g.l)g.l.intensity*=k*(1-gust*.3)});
+  w.key.intensity=keyBase*(1-tens*.3)*(1-(1-lit/w.candles.length)*.72)*(1+flare*.12);shade.style.opacity=tens.toFixed(3);
+  w.goal.heat=gemHit*2.2+tens*(still?0:.4*(1+Math.sin(now*5.5)));
+  {const n=lamp.next;lamp.next=0;lamp.a+=(n-lamp.a)*(1-Math.exp(-dt*16));if(lamp.a*9>glowA){if(n){glow.position.set(lamp.x-.7,lamp.y+.9,lamp.z+1.6);glow.color.set('#cfdcf0')}glow.intensity=lamp.a*5}else glow.intensity=glowA}glowA*=Math.exp(-dt*7);
+  if(rain>0){rain-=dt;const[bw,bh]=lay().box;for(let i=N(dt*75+Math.random());i-->0;)P.add({x:rnd(bw/2,-bw/2),y:lay().cy+bh/2+.5,z:rnd(5,-1),vx:rnd(.6,-.6),vy:rnd(-1,-2),vz:0,c:PAPER[rnd(PAPER.length)|0],size:rnd(.085,.04),life:rnd(5,3.4),g:.5,shape:2.2,drag:.4})}
+  frameGlow.forEach((g,i)=>{frameGlow[i]=g*Math.exp(-dt*2.4);const m=ctx.frames[i].userData.rim;if(g>.02){m.emissive.set('#ff9a30');m.emissiveIntensity=Math.max(m.emissiveIntensity,g*.3)}});
+  // pinned cards rock on their pins when knocked; the card inside rocks with them
+  knock.forEach((q,i)=>{for(let j=0,n=parts(dt),h=dt/n;j<n;j++){q.v+=-q.a*95*h;q.v*=Math.exp(-h*2.6);q.a+=q.v*h}const f=ctx.frames[i],a=still?0:q.a*.35,h=w.pin*f.scale.y;f.rotation.z=a;f.position.x+=Math.sin(a)*h;f.position.y+=(1-Math.cos(a))*h;
+    const id=S().slots[i],o=id&&held.get(id);if(o&&!flights.has(o)&&Math.abs(a)>.0004){o.position.x+=Math.sin(a)*h;o.rotation.z+=a;rock.push([o,Math.sin(a)*h,a])}})};
+const frameGlow=[0,0,0,0],rock=[],plume=[0,0,0];
+// ---- Air: flames, their smoke, dust, and the light that runs over the cards as they tilt ----
+const FOIL=[1,.68,.26];
+let counting=false,acting=new Set(),swell=1;ctx.candle=()=>row.glow();
+const runDim=dt=>{for(const[id,o]of held){const m=o.children[1].material,q=ctx.targets().get(id);if(!m.color||o.userData.burnt)continue;const to=q?.kind==='slot'&&w.lampOn&&!w.lampOn[q.i]&&!acting.has(id)&&!focus?.has(id)&&!((o.userData.hv||0)>.4)?.28:q?.kind==='spot'&&row.dark(q.i)&&!acting.has(id)&&!focus?.has(id)&&!((o.userData.hv||0)>.4)?.5:focus&&(q?.kind==='spot'||q?.kind==='slot')&&!focus.has(id)?.42:counting&&(q?.kind==='spot'||q?.kind==='slot')&&!acting.has(id)||acts.idle(id)?.42:1,v=o.userData.lum??1;if(v===to)continue;const n=still||Math.abs(to-v)<.01?to:v+(to-v)*(1-Math.exp(-dt*14));o.userData.lum=n;m.color.setScalar(n);if(crossed(o))for(const i of[3,5])o.children[i].material.color.setScalar(n)}};
+const runAir=()=>{if(w.wicks){w.ownFlames=true;plume.forEach((v,i)=>{plume[i]=Math.max(outTo[i]?.03:TUNE.smoke*(1+gust*2),v*Math.exp(-raw*.42))});looks.candles(w.wicks,{gust:clamp(gust,0,1.2),smoke:plume})}
+  const l=lay();looks.motes(l.box[0],l.box[1],l.cy,TUNE.dust*(1-tens*.4)*Math.min(1,w.key.intensity/keyBase));
+  const hot=ctx.targets();for(const[id,o]of held){const q=hot.get(id);if(!q)continue;const maj=!!q.c.m;let m=o.userData.sheen;if(!m){m=o.userData.sheen=looks.sheen(o,o.children[1].geometry,FOIL);if(sheets.some(z=>z.o===o))m.visible=false}
+    const p=m.material.p1,want=q.kind==='spot'?.35:.7;p[0]=o.rotation.y+(maj&&!still?Math.sin(now*.55+q.i*1.9)*.32:0)+o.position.x*.02;p[1]=o.rotation.x;p[2]=p[2]?p[2]+(want-p[2])*(1-Math.exp(-raw*7.7)):want;p[3]=maj?1:0}};
+const candleTop=c=>{const p=v3();c.userData.f.getWorldPosition(p);return p};
+on('game.lost',()=>w.candles.forEach((c,i)=>wait(.35+i*.42).then(()=>{outTo[i]=1;const p=candleTop(c);if(!still)for(let k=N(16);k--;)P.add({x:p.x+rnd(.04,-.04),y:p.y-.15,z:p.z,vx:rnd(.25,-.25),vy:rnd(1.5,.6),vz:0,c:[.55,.52,.5],size:rnd(.3,.12),life:rnd(2.4,1),g:-.2,shape:3,drag:.8,a:.14});plume[i]=.55;emit('candle.out',{i})})));
+const relight=()=>outTo.forEach((o,i)=>{if(o)wait(.15+i*.16).then(()=>{outTo[i]=0;burst(candleTop(w.candles[i]),12,GOLD,{speed:1.5,life:.4})})});
+on('offer.open',relight);on('shop.open',relight);on('game.start',()=>{if(S().ph!=='lost')relight()});
+const PAPER=[[1,.66,.24],[.86,.5,.15],[1,.76,.38],[.6,.06,.05]],dry=()=>{rain=0;P.hush?.()};on('shop.open',dry);on('offer.open',dry);on('night.won',()=>{flare=1.6;rain=1.6});on('game.won',()=>{flare=2.4;rain=7;kick(.5)});
+on('client.in',()=>{final=null;moving=false;resolveSettled=[];const me=ctx.client();jolt(me,{wz:-1.2})});
+
+// ---- Burning: Death takes a card ----
+const burns=[];const burn=async(id,c,o=held.get(id))=>{if(!o)return;emit('card.burn',{id,c});if(still)return;const m=burnMaterial(T,o.children[1].material),u=m.userData.u;o.userData.burnt=1;{const s=sheets.find(q=>q.o===o);if(s)stiff(s)}if(o.userData.sheen)o.userData.sheen.visible=false;const X=crossed(o)&&o.children.slice(3,8),m2=X&&burnMaterial(T,X[0].material),u2=m2&&m2.userData.u;if(X){X[0].material=m2;X[1].visible=false}o.children[1].material=m;o.children[0].visible=o.children[2].visible=false;kick(.2);
+  await tween(1.35,t=>{u.value=t*1.15;if(X){u2.value=t*1.15;for(const N of X.slice(2))N.visible=t<.1}flash(o.position,16,'#ff6a20');const s=o.scale.y;for(let i=N(3);i--;)P.add({x:o.position.x+rnd(.55,-.55)*s,y:o.position.y+(t*2.1-1.05+rnd(.3,-.3))*s,z:o.position.z+.15,vx:rnd(.7,-.7),vy:rnd(2.4,.8),vz:rnd(.6),c:rnd()<.7?[1,.55,.14]:[1,.32,.06],size:rnd(.08,.03),life:rnd(1.3,.5),g:-.8,shape:0,drag:.8})});o.visible=false};
+
+// ---- What effects do, shown with the things themselves (acts.js) ----
+let litKey='',litWas=false;const scores=(s,v)=>{const q=[v,s.b,s.sp,s.slots,s.hand.length,s.goal].join('|');if(q!==litKey){litKey=q;litWas=handAt(s,v)}return litWas};
+// null: no reading on the table. Needs the needle where it stands, never where a card in hand would take it
+const rowLit=()=>{const s=S();if(!['play','after','won','lost'].includes(s.ph)||!s.sp.length)return null;return !hidden(s)&&(s.ph==='play'?scores(s,Math.round(ctx.scales().show)):!!s.res&&!s.res.lost)},row=makeRow({T,ctx,S,held,still,lit:rowLit});
+// A number leaves its card and lands in the night's total, which jumps and counts on. g from 0 to 1: how hard
+let flying=null,full_=false;const total_=()=>{const s=S(),q=RULE_quota(s);return{s,q,base:s.pts-(s.res?.p||0)}};
+const showTotal=v=>{const{q,base}=total_(),x=base+v,fe=$('#fill');$('#pts').textContent=short(x);fe.style.width=Math.min(100,x/q*100)+'%';if(x>=q&&base<q&&!full_){full_=true;fe.parentNode.classList.add('jfull');emit('quota.full',{quota:q});if(!still){ui.pop(mid($('#pts')),40,'255,215,130');kick(.3);flare=1}}};on('client.in',()=>{full_=false});
+// A number flies from a to b on the stage. It is the one that was just counted there, or a new one
+const glide=async(n,at,b,{rate=()=>1,size=.62,arc=34}={})=>{let e=flying;flying=null;
+  if(!e){e=document.createElement('div');const z=document.createElement('div');e.className='jhit pt jup';z.textContent=short(n);e.append(z);ctx.stage.append(e);e.style.left=at[0]+'px';e.style.top=at[1]+'px';thump(z,1.3);await wait(.16*rate())}
+  const a=[parseFloat(e.style.left),parseFloat(e.style.top)],d=(.3+Math.hypot(b[0]-a[0],b[1]-a[1])/6000)*rate();let was=0;
+  await tween(d,t=>{const k=t*t*(1.6-.6*t),x=lerp(a[0],b[0],k),y=lerp(a[1],b[1],k)-Math.sin(t*Math.PI)*arc;e.style.left=x+'px';e.style.top=y+'px';e.style.scale=lerp(1,size,k)*(1+.18*Math.sin(t*Math.PI));if(t-was>.12&&t<.95){was=t;ui.pop([x,y],1,'255,200,100')}});e.remove()};
+// into the night's total
+const send=async(n,at,{g=0,rate=()=>1,set}={})=>{const pe=$('#pts');if(still){flying?.remove();flying=null;showTotal(set(1));return wait(.3)}const b=mid(pe);await glide(n,at,b,{rate});
+  pe.closest('.pts').classList.add('jtake');thump(pe,1.45+g*.5);kick(.12+g*.2);ui.pop(b,8+Math.round(g*16),'255,205,110');emit('score.count',{t:g});await tween(.16*rate(),t=>showTotal(set(t)))};
+// onto the plate, where the hand adds up
+const drop=async(n,at,{g=0,rate=()=>1,land}={})=>{if(still){flying?.remove();flying=null;land();return wait(.2)}await glide(n,at,fire.plate(),{rate,size:.5,arc:20});land();const p=fire.plate(1);burst(v3(p.x,p.y,p.z+.2),10+Math.round(g*14),GOLD,{speed:2.4,up:.9,life:.45,size:.04});rings.add(p.x,p.y,p.z+.15,.45+g*.25,GOLD,.35);kick(.1+g*.12);emit('score.count',{t:g});await wait(.14*rate())};
+// The mult, ×N, leaves its step of the dial and crashes into the hand's points. What comes out flies to the night's total
+const stepAt=()=>{const a=A(S().b);w.rig.updateWorldMatrix(true,false);const p=w.rig.localToWorld(v3(Math.sin(a)*w.rimR,Math.cos(a)*w.rimR,-.1));return[ctx.toScreen(p.x,p.y,p.z),p]};
+const crash=async r=>{const rate=()=>fast?.4:1,N=r.mult,sum=r.sum,g=Math.min(1,(N-1)/12),at=fire.plate(),[top,p]=stepAt();
+  if(still){fire.lift();label(at,'×'+short(N),'tm','',.8);await wait(.8);return fire.bank(r.p,at,0,rate)}
+  const make=(t,c,[x,y])=>{const e=document.createElement('div'),z=document.createElement('div'),s=document.createElement('span');e.className='jhit pt jup';if(c)s.className=c;s.textContent=t;z.append(s);e.append(z);ctx.stage.append(e);e.style.left=x+'px';e.style.top=y+'px';return{e,z,s}};
+  // the step flares and lets its number go
+  gemHit=Math.max(gemHit,1);rings.add(p.x,p.y,p.z+.35,.5+g*.4,GOLD,.45);burst(v3(p.x,p.y,p.z+.35),10+Math.min(50,N*4),GOLD,{speed:2.2,up:.8,life:.6,size:.045});flash(v3(p.x,p.y,p.z+.5),18+Math.min(60,N*5));kick(.08+g*.1);emit('scales.times',{n:Math.min(12,N)});
+  const x=make('×'+short(N),'jx',top);x.s.style.fontSize=1.25+g*.45+'em';thump(x.s,1.7+g*.4,-5);await wait(.34*rate());
+  // the sum lifts off its plate to meet it
+  fire.lift();const n=make(short(sum),'',at),up=[at[0],Math.max(40,at[1]-26)];n.s.style.fontSize='1.1em';thump(n.s,1.4);await tween(.16*rate(),t=>{n.e.style.top=lerp(at[1],up[1],outC(t))+'px'});await wait(.12*rate());
+  const from=[top[0],top[1]];let was=0;await tween((.3+.04*Math.min(4,N))*rate(),t=>{const k=t*t*t,X=lerp(from[0],up[0],k),Y=lerp(from[1],up[1]-10,k)-Math.sin(t*Math.PI)*(26+g*16);x.e.style.left=X+'px';x.e.style.top=Y+'px';x.e.style.scale=1+.35*Math.sin(Math.min(1,t*1.25)*Math.PI);if(t-was>.09){was=t;ui.pop([X,Y],2,'255,200,100')}});
+  x.e.remove();n.s.textContent=short(r.p);n.s.style.fontSize=1.2+g*.7+'em';{const h=n.e.offsetWidth/2+6,W=ctx.stage.clientWidth;n.e.style.left=clamp(up[0],h,Math.max(h,W-h))+'px'}thump(n.s,1.6+g*.9,4);
+  const q=fire.plate(1);kick(.22+g*.4);hitstop(.04+g*.05);flash(v3(q.x,q.y+.3,q.z+.6),26+Math.min(80,N*7));rings.add(q.x,q.y+.2,q.z+.2,.8+g*.8,GOLD,.5);burst(v3(q.x,q.y+.2,q.z+.3),18+Math.min(40,N*7),GOLD,{speed:2.8+g*2,up:1.6,life:.7,size:.05});ui.pop(up,10+Math.round(g*20),'255,205,110');emit('score.crash',{n:Math.min(12,N),sum,p:r.p});
+  S().sp.forEach((id,i)=>{const o=held.get(at_(i));if(o)jolt(o,{vy:1.2+g*2,wz:rnd(1,-1)})});
+  await wait(.42*rate());flying=n.e;await fire.bank(r.p,up,.4+g*.6,rate)};
+const fire=ctx.fire=makeFire({stepUp,row,send,drop,gift:async(tk,n)=>{await comes({name:'',text:'',tk},null,n);acting=new Set();return ctx.trinket(tk)?.mid||overSpot(2)},count:(at,e,up,o)=>addUp(at,frameCount(e,up),{...o,flies:true}),ui,deeds:()=>acts,rise:(...a)=>rise(...a),purse:()=>{const e=$('#lire');return e&&!e.hidden?mid(e.querySelector('em')||e):null},T,ctx,emit,scene,still,wait,tween,held,v3,S,lay,label,overFrame,overSpot,burst,rings,flash,glint,ringed,jolt,kick,hitstop,GOLD,
+  strike:(j,a)=>{frameGlow[j]=1;knock[j].v+=(j%2?-1:1)*1.3*a},tip:()=>{const a=A(S().b),r=w.rimR*.86;w.rig.updateWorldMatrix(true,false);return w.rig.localToWorld(v3(Math.sin(a)*r,Math.cos(a)*r,.1))},plate:at=>{const p=w.plate.getWorldPosition(v3());return at?p:ctx.toScreen(p.x,p.y,p.z)},
+act:({j=-1,i=-1},id,n)=>{const c=S().all[id],o=held.get(id);if(c.m)i>=0?show_(c.m,-1,o,1,n,spotAt(i)):show_(c.m,j,o,1,n);else if(c.e)emit('court.act',{key:c.e,id,c,i,rank:'fcqk'.indexOf(c.e[0]),from:S().b,to:S().b})}});
+const combo=makeCombo({T,ctx,emit,scene,still,wait,tween,held,v3,S,label,ringed,GOLD,rings,burst,kick});
+// Silk from each of these places in the reading to a place on the stage, or from one to the next. It lets go by itself
+// Cards that belong together light up one after another in their colour, and stay lit while it pays
+const tie=(l,to,col=GOLD,gap=.05,hold=.5)=>{l.forEach((i,n)=>wait(still?0:n*gap).then(()=>{const o=held.get(at_(i));if(!o)return;ringed(o,col,hold+l.length*gap);if(!still)o.userData.pop=Math.max(o.userData.pop||0,.4)}))};
+const acts=makeActs({tie,T,ctx,emit,scene,still,wait,tween,held,v3,S,lay,label,explain:(...a)=>saying(...a),overSpot,overFrame,spotAt,show_,glint,ringed,GOLD,ui,rings,P,burst,jolt,kick,burn,light:l=>{acting=new Set(l)},nudge:j=>{frameGlow[j]=1;knock[j].v+=1.6},gemHit:v=>{gemHit=Math.max(gemHit,v)},perform,at_,mid:e=>mid(e)});
+
+// ---- Scoring ----
+const num=(e,v)=>{e.textContent=+(+v).toFixed(2)};
+const thump=(e,k=1.35,r=0)=>{if(still||!e)return;e.animate([{transform:`scale(${k}) rotate(${r}deg)`,filter:'brightness(1.9)'},{transform:'scale(.95) rotate(0)',filter:'brightness(1.1)',offset:.55},{transform:'none',filter:'none'}],{duration:340,easing:'cubic-bezier(.2,.8,.3,1)'})};
+const mid=e=>{const a=e.getBoundingClientRect(),b=ctx.stage.getBoundingClientRect();return[a.left-b.left+a.width/2,a.top-b.top+a.height/2]};
+const parse=t=>{const q=[];for(const m of String(t).matchAll(/([+\-−])\s*(\d+)\s*(points|balance)/g))q.push([m[3],(m[1]==='+'?1:-1)*m[2]]);const x=/[×x]\s*(\d+(?:\.\d+)?)/.exec(t);if(x)q.push(['times',+x[1]]);return q};
+let saying=()=>{};
+// Plays the whole sum. Resolves when the total is on the table and the game may show its button.
+const tall_=()=>ctx.stage.clientWidth<700;
+const step=(spots,col)=>{for(const i of spots){const o=held.get(at_(i));if(!o)continue;o.userData.pop=1;ringed(o,col,.6);glint(o,col,.35);jolt(o,{vy:2.6,wz:i%2?-.9:.9})}};
+const extras=r=>r.L.slice(2).filter(l=>!l[8]).map(([name,text,,,,,tk,id])=>({name,text,tk,id,times:/^\+\d+ mult$/.test(text),add:+/^\+(\d+) points?$/.exec(text)?.[1]||0}));
+// A trinket steps forward from its shelf. to is where its gift goes, a place on the stage
+const comes=async({name,text,tk},to,n)=>{const q=ctx.trinket(tk),from=q?.mid||overSpot(2);emit('trinket.trigger',{key:tk,n,chain:0});label(from,text,'pt',name,.8);if(q&&!still){flash(v3(q.x,q.y,q.z+.6),26);rings.add(q.x,q.y,q.z+.5,.7*q.s,GOLD,.45);burst(v3(q.x,q.y,q.z+.5),14,GOLD,{speed:2.4,up:1.4,life:.7,size:.04})}
+  await acts.trinketPays(tk,from);await wait(.1);if(to&&!still)ui.comet(from,to,.24,'255,205,110')};
+// What raises the mult shows itself before it goes off, and sends its light to the step it stands on, where the numbers jump
+const ONLY=new Set(['justice','emperor','hermit','star','world','qs','devil']);/* these raise the target's number only */
+const gifts=async r=>{const l=[...extras(r).filter(q=>q.times),...r.twice?[...laidIds(S()),...S().slots].filter(id=>S().all[id]?.m==='devil').map(id=>({id})):[]];if(still||!l.length)return;const rate=fast?.3:Math.min(1,4/l.length);
+  for(const[i,{tk:k,id}]of l.entries()){const to=stepAt()[0],only=ONLY.has(S().all[id]?.m||S().all[id]?.e);gemHit=Math.max(gemHit,.6);const hs=counted(S(),k||id).filter(x=>S().slots.includes(x)),pt=k?ctx.trinket(k)?.mid:whence(id);for(const h of hs){stepUp(h,GOLD,i);if(pt)ui.comet(whence(h),pt,.2,'255,205,110')}if(hs.length)await wait(.2*rate);if(k&&ctx.trinket(k)){await comes({name:'',text:'',tk:k},to,i+1);w.payHop();await wait(.16*rate);continue}
+    const s=S(),j=s.slots.indexOf(id),at=id&&whence(id);if(!at)continue;stepUp(id,GOLD,i);if(s.all[id].m)show_(k,j,held.get(id),.8,1,j>=0?undefined:spotAt(acts.placeOf(id)));await wait(.12*rate);ui.comet(at,to,.26,'255,205,110');await wait(.26*rate);w.payHop(only);await wait(.04*rate)}
+  acting=new Set()};
+{const run=fire.run;fire.run=async(l,o)=>{/* the last card counts to its end first */while(counts.size)await Promise.all(counts);const g=chains();return run(l,{...o,from:o.from-g.reduce((a,q)=>a+q.all,0),streaks:g,streak:streakUp})}}
+// After the frames: trinkets add to the sum, the scales multiply it, and the last blow lands on the night's total.
+const score=async(r,p,{pts,quota,burned})=>{fast=false;const skip=()=>{fast=true};addEventListener('pointerdown',skip);addEventListener('keydown',skip);
+  p.innerHTML=`<p class="sr">Score ${r.p}</p><ul></ul>`;const u=p.querySelector('ul'),want=quota/3,tier=!r.p?'none':r.p<want*.7?'ok':r.p<want*1.5?'good':'great';
+  for(const[name,text]of r.L){const li=document.createElement('li');li.innerHTML='<b></b><span></span>';li.firstChild.innerHTML=ctx.sym(name);li.lastChild.innerHTML=ctx.mark(text);u.append(li)}
+  let v=fire.pot(r)??r.from,n=0;
+  for(const q of extras(r)){if(q.times)continue;if(q.add){if(q.tk&&r.mult){n++;await comes({name:'',text:'',tk:q.tk},null,n);acting=new Set();v+=q.add;await fire.add(v,ctx.trinket(q.tk)?.mid||overSpot(2),.4);await wait(.1)}continue}}
+  for(const[tk,l]of S().raised||[]){const from=ctx.trinket(tk)?.mid||overSpot(2);/* the hung cards it counts */for(const h of counted(S(),tk).filter(x=>S().slots.includes(x))){stepUp(h,GOLD,0);if(!still)ui.comet(whence(h),from,.2,'255,205,110')}await comes({name:'',text:'',tk},null,++n);acting=new Set();let last;for(const[id,k]of l){const at=whence(id),c=S().all[id],now=Math.abs(c.w||10)+(c.up||0);if(!at)continue;if(!still)ui.comet(from,at,.18,'150,255,110');last=rise(id,at,now-k,now,()=>fast?.4:.8);await wait(.1)}if(last)await last}
+  if(r.lost&&r.off<=RULE.band){/* a client's own rule: nothing pays */await acts.rulePays();const[x,y,s,z]=lay().client;label(ctx.toScreen(x,y-.9*s,z),'Nothing pays','no','',1.2);gust=1;kick(.4);if(!still)for(let i=0;i<4;i++)jolt(ctx.client(),{wz:i%2?-1.3:1.8});await wait(.3)}
+  if(S().born)await acts.copy();if(burned)await acts.reap(burned);
+  if(r.p){if(v!==r.sum)await fire.add(r.sum,overSpot(2),.2);await gifts(r);await crash(r)}
+  // the total swells, shaking harder, and slams down, by how good a reading it was
+  const pe=$('#pts'),qe=$('#quota'),box=pe.closest('.pts'),wide=pe.offsetWidth,room=$('#when').getBoundingClientRect().left-box.getBoundingClientRect().left-qe.offsetWidth-14,most=clamp(room/wide/1.15,1,3),swell=k=>{k=Math.min(k,most);pe.style.transform=k===1?'':`scale(${k})`;qe.style.transform=k===1?'':`translateX(${(k-1)*wide*1.15}px)`};
+  if(r.p&&!still){box.classList.add('jtake');const h={ok:.3,good:.55,great:.9}[tier];await tween({ok:.26,good:.38,great:.55}[tier],t=>{swell(1+h*t*t+.05*Math.sin(t*46)*t);trauma=Math.max(trauma,t*h*.45)});tween(.3,t=>{swell(t<1?1+h*Math.cos(t*Math.PI*2.5)*(1-t)**3:1)})}
+  const a={none:0,ok:1,good:2,great:3}[tier],off=ctx.off(S().b);emit('score.total',{p:r.p,swing:r.swing,x:r.x,k:r.k,off,dead:!off,pts,quota,tier});
+  if(a){kick(.12+a*.16);hitstop(.03*a);flare=Math.max(flare,a*.35);if(!still){ui.pop(mid(pe),14+a*16,'255,205,110');if(a===3&&S().ph!=='lost')rain=Math.max(rain,1.1)}}else gust=1;
+  const fe=$('#fill');wait(.4+a*.1).then(()=>box.classList.remove('jtake'));if(still&&pts-r.p<quota&&pts>=quota&&!full_)emit('quota.full',{quota});
+  pe.textContent=short(pts);fe.style.width=Math.min(100,pts/quota*100)+'%';if(pts<quota)fe.parentNode.classList.remove('jfull');acting=new Set();
+  removeEventListener('pointerdown',skip);removeEventListener('keydown',skip);fast=false};
+// A night won: the words land, and the cards on the wall swing one after another, twice
+on('night.won',()=>{kick(.45);if(still)return;hitstop(.05);[0,1,2,3,0,1,2,3].forEach((i,n)=>wait(.08+n*.09).then(()=>{if(n>3)frameGlow[i]=.7;knock[i].v+=i%2?-.7:.7}));});
+on('night.start',()=>$('#fill')?.parentNode.classList.remove('jfull'));
+on('ui.hover',({c})=>{if(c?.m){for(const[id,o]of held)if(S().all[id]===c||ctx.targets().get(id)?.c===c)glint(o,GOLD,.7)}});
+addEventListener('pointerdown',()=>{if(final?.drop&&!final.settled&&final.t>.35)fast=true});
+
+// ---- Hooks the game calls every frame ----
+let raw=0;const api={
+  // one of everything that shows up later: see warm in main.js
+  warm(){const o=ctx.card({s:0,w:1,m:'fool'}),f=o.children[1],plain=(m,g=halo.g)=>new T.Mesh(g,m),burnt=new T.Mesh(f.geometry,burnMaterial(T,f.material));burnt.receiveShadow=true;looks.sheen(o,f.geometry,FOIL);const add=x=>new T.MeshBasicMaterial({map:halo.t,transparent:true,blending:T.AdditiveBlending,depthWrite:false,...x});
+    return[o,burnt,plain(glintMaterial(T,WHITE),f.geometry),plain(add({depthTest:false})),plain(add({})),...sheets.map(s=>{const m=new T.Mesh(s.g,f.material);m.castShadow=m.receiveShadow=true;return m}),...acts.warm()]},
+  // before the game's own step: undo offsets, and hand back a slower clock for hit-stops
+  before(dt){raw=dt;unloose();for(const[o,x,a]of rock){o.position.x-=x;o.rotation.z-=a}rock.length=0;if(stop>0){stop-=dt;return dt*.03}return dt*slow},
+  camera(c){if(still)return;const s=trauma*trauma,t=now;c.translateX((Math.sin(t*41)+Math.sin(t*67+1))*.075*s);c.translateY((Math.sin(t*47+2)+Math.sin(t*73))*.075*s-punch);c.translateZ(-tens*.95);c.rotateZ((Math.sin(t*37+4))*.012*s+roll)},
+  update(dt){now+=raw;trauma=Math.max(0,trauma-raw*1.9);roll*=Math.exp(-raw*3);
+    const q=raw*(fast?6:1);for(let i=waits.length;i--;)if((waits[i].t-=q)<=0)waits.splice(i,1)[0].r();
+    for(const x of[...tweens]){x.t=Math.min(1,x.t+q/x.d);x.f(x.t);if(x.t>=1){tweens.splice(tweens.indexOf(x),1);x.r()}}
+    runFlights(dt);runMoves(dt);runBend(dt);runScales(dt);runBalls(dt);runMood(dt);runLoose(dt);runAir();runDim(raw);runHalos(raw);looks.update(raw);combo.update(raw,now);row.update(raw);
+    for(let i=glints.length;i--;){const g=glints[i];g.t+=raw/g.d;g.m.material.uniforms.t.value=g.t;if(g.t>=1){g.m.removeFromParent();g.m.material.dispose();glints.splice(i,1)}}
+    P.update(dt);rings.update(raw);ui.update(raw)},
+  // resolves once the last swing has come to rest
+  settled(){return final&&!final.settled?new Promise(r=>resolveSettled.push(r)):wait(.1)},
+  score,TUNE,scales:()=>({show,vel}),
+  // for the effects page
+  demo:{burn,kick,show:show_,looks,rain:s=>{rain=s},flare:()=>{flare=1.6}}};
+window.tarottleJuice=api;return api};

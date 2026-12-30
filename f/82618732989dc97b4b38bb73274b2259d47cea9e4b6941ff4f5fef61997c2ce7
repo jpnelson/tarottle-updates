@@ -1,0 +1,49 @@
+// The note that says what a thing does: one look and one order of words for a card in hand, laid, hung, won or for sale, a trinket and the lire.
+// Its name, what it does, what it is worth now, and the meaning of any game word it uses, which is underlined.
+//   show(note,box,o)  puts note by box, a {left,top,right,bottom} in pixels of the stage. hide() takes it away.
+//   note: ofCard(c,S), ofTrinket(k,S), or your own {n name, of what it is made of, t what it does, now what it is worth at the moment, next HTML of what playing it would do, say more HTML, acts:[{label HTML, run, off, main for the gold button}]}
+//   o: {side 'up' or 'down' to try first, mid to centre it on the stage, word false for no meanings}
+import {sym,icon} from './symbols.js';import {WORDS} from './glossary.js';import {doer,TR,name,framed,framedSays,both,SUITS} from './rules.js';import {trinketNow} from './labels.js';import {RANK} from './faces.js';
+const $=s=>document.querySelector(s);
+// Points and mult look the same wherever they are written: gold and red.
+export const mark=t=>sym(t).replace(/([+-]?\d+ )?\bpoints?\b/gi,'<em class="pt">$&</em>').replace(/([+-]?\d+(?: to \+?\d+)? )?\bmult\b/gi,'<em class="cl">$&</em>');
+// Only the words marked in the glossary are explained; the rest most players know.
+const COLOURED={mult:'cl',lira:'li'},MOST=2,cap=t=>t[0].toUpperCase()+t.slice(1);
+const TERMS=Object.keys(WORDS).filter(k=>WORDS[k].mark).map(k=>({k,as:[...WORDS[k].as].sort((a,b)=>b.length-a.length)})).map(q=>({...q,re:new RegExp(`\\b(?:${q.as.join('|')})\\b`,/^[A-Z]/.test(q.as[0])?'':'i')})).sort((a,b)=>!!COLOURED[a.k]-!!COLOURED[b.k]);
+export const terms=(t,most=MOST)=>TERMS.filter(q=>q.re.test(t||'')).slice(0,most).map(q=>q.k);
+// A few words each, so that a note stays short.
+export const meaning=k=>`<small class="word"><dfn${COLOURED[k]?` class="${COLOURED[k]}"`:''}>${sym(cap(k))}</dfn> ${WORDS[k].s}</small>`;
+// The words of an effect, with the terms underlined that are explained beside it
+// A text as a list: each sentence has a line, and what it gives starts one too, after the colon, unless both are short.
+export const lines=t=>t.replace(/\.\s+(?=\S)/g,'.\n').split('\n').filter(Boolean).flatMap(q=>q.length>28?q.split(/(?<=:)\s+/).map(cap):[q]);
+// How many rows that takes, for w letters to a row
+export const rows=(t,w)=>lines(t).reduce((a,q)=>a+Math.ceil(q.length/w),0);
+export const effect=(t,l=terms(t))=>{t=lines(t).join('\n');for(const k of l)if(!COLOURED[k]){const r=TERMS.find(q=>q.k===k).re;t=t.replace(new RegExp(r.source,r.flags+'g'),'<dfn>$&</dfn>')};const g=[];let on=0;for(const p of t.split('\n')){const[,a,b]=/^([^:]+:)(.*)$/.exec(p)||[0,'',p],q=(a?`<span class="if">${suits(mark(a))}</span>`:'')+suits(mark(b)),l=`<span class="ln">${q}</span>`;if(on)g[g.length-1]+=' '+l;else g.push(l);on=!!a&&!b.trim()}return g.map(q=>`<span class="gr">${q}</span>`).join(' ')};
+const live=(q,S,id)=>S&&q.now&&S.ph!=='gain'&&S.ph!=='shop'&&q.now(S,id)||'';
+export const ofCard=(c,S)=>{const q=doer(c);const here=[c.r?`Counts as the ${RANK[c.r]} of ${SUITS[c.s]}, a 10.`:c.m&&c.y?.w?`Counts as the ${c.y.e?RANK[c.y.e[0]]:Math.abs(c.y.w)} of ${SUITS[c.s]}.`:'',S?.slots?.includes(c.id)?framed(c):'',c.up?`Grown by ${c.up} points, but its number is still ${Math.abs(c.w||10)}.`:''].filter(Boolean).join('\n');return q?{n:'',t:[q.t,...(c.heir||[]).map(h=>`It keeps ${name(h)}: ${doer(h).t}`),here].filter(Boolean).join('\n'),now:live(q,S,c.id)}:{n:here?'':name(c),t:here,now:here&&S.ph!=='gain'&&S.ph!=='shop'?framedSays(S,c):''}};
+export const ofTrinket=(k,S)=>({n:TR[k].n,t:TR[k].t,now:S?trinketNow(k,S):''});
+// A number card or a suit by its symbol, as on the cards
+const suits=t=>t.replace(/\b(\d+) of (Wands|Cups|Swords|Pentacles)\b/g,(_,n,s)=>`<span class="sy co num">${n}${icon(s)}</span>`).replace(/\b(Wands|Cups|Swords|Pentacles)(?= cards?\b)/g,s=>icon(s));
+// The top of the square: its name, and under it the cards it is made of
+export const head=(n,of='')=>n?`<span class="hd"><b>${sym(n)}</b>${of?` <small class="of">${sym(of)}</small>`:''}</span>`:'';export const headOf=c=>head(name(c)).replace('"hd"','"hd bn"');
+export const html=({n='',of='',t='',now='',next='',say='',acts=[]},{word=true}={})=>{const l=word?terms(t):[];return head(n,of)+(t?`<span class="does">${effect(t,l)}</span>`:'')+(now?`<span class="now">${mark(now)}</span>`:'')+(next?`<span class="next">${next}</span>`:'')+(l.length?`<span class="words">${l.map(meaning).join(' ')}</span>`:'')+say+(acts.length?`<p class="acts">${acts.map((a,i)=>`<button class="${a.main?'main':'act'}" data-act="${i}"${a.off?' disabled':''}>${a.label}</button>`).join('')}</p>`:'')};
+export const fill=(note,o)=>{const e=$('#tip');e.className='at';e.style.maxWidth='';e.innerHTML=html(note,o);e.hidden=!e.textContent;e.querySelectorAll('[data-act]').forEach(b=>b.onclick=v=>{v.stopPropagation();note.acts[b.dataset.act].run?.()});return e};
+//   clear(box,cover)  puts it near box where it covers no card, for the table.
+// Over the thing or under it, clear of it. Where neither fits, beside it.
+export const place=(r,{side='up',gap=8,mid=false,top=6}={})=>{const e=$('#tip'),s=$('#stage'),W=s.clientWidth,H=s.clientHeight,w=e.offsetWidth,h=e.offsetHeight,within=(v,a,b)=>Math.max(a,Math.min(b,v)),up=r.top-gap-h,dn=r.bottom+gap,U=up>=top,D=dn+h<=H-6;
+  let x=within((mid?W:r.left+r.right)/2-w/2,6,W-w-6),y=U&&(side==='up'||!D)?up:dn;
+  if(!U&&!D){y=within((r.top+r.bottom-h)/2,top,H-h-6);const R=r.right+gap,L=r.left-gap-w,fits=[R+w<=W-6&&R,L>=6&&L].filter(v=>v!==false);if(fits.length)x=W-r.right>r.left||fits.length<2?fits[0]:fits[1];else y=side==='up'?top:H-h-6}
+  e.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px)`};
+// In the open: the spot near r that covers least. cover: [{left,top,right,bottom,w}], w how bad it is to cover, 1 for a card. Tries a wide, a middling and a narrow note.
+let was='';
+export const clear=(r,cover,top=6)=>{const e=$('#tip'),s=$('#stage'),W=s.clientWidth,H=s.clientHeight,key=JSON.stringify([e.innerHTML,W,H,r,cover,top],(k,v)=>typeof v==='number'?Math.round(v*10)/10:v);if(key===was&&e.style.maxWidth)return;was=key;
+  const pad=6,G=8,mx=(r.left+r.right)/2,my=(r.top+r.bottom)/2;let best=null;
+  for(const m of ['31em','24em','17em']){e.style.maxWidth=`min(${m},${W-12}px)`;const w=e.offsetWidth,h=e.offsetHeight;
+    for(let y=top;y<=Math.max(top,H-h-6);y+=G)for(let x=6;x<=Math.max(6,W-w-6);x+=G){let c=Math.hypot(Math.max(0,x-r.right,r.left-x-w),Math.max(0,y-r.bottom,r.top-y-h))+Math.abs(x+w/2-mx)*.6+Math.abs(y+h/2-my)*.05;if(best&&c>=best.c)continue;
+      for(const q of cover){const i=Math.min(x+w+pad,q.right)-Math.max(x-pad,q.left),j=Math.min(y+h+pad,q.bottom)-Math.max(y-pad,q.top);if(i>0&&j>0)c+=q.w*(40+i*j*.12)}
+      if(!best||c<best.c)best={c,x,y,m}}}
+  e.style.maxWidth=`min(${best.m},${W-12}px)`;e.style.transform=`translate(${Math.round(best.x)}px,${Math.round(best.y)}px)`};
+// Under r, always: as narrow as it can be and still end inside the window. For a card in the hand, whose name stands right above.
+export const under=r=>{const e=$('#tip'),s=$('#stage'),W=s.clientWidth,H=s.clientHeight;/* on a wide table the lines stand in columns, since there is little room under the hand */if(!s.classList.contains('tall')&&e.querySelector('.ln')){e.classList.add('low');e.classList.toggle('two',e.querySelectorAll('.ln').length>3&&e.querySelectorAll('.gr').length>1);}else if(s.classList.contains('tall'))e.classList.add('hand');for(const m of e.matches('.low')?[72]:e.matches('.hand')?[24,26,31]:[21,26,31,38,46]){e.style.maxWidth=`min(${m}em,${W-12}px)`;if(r.bottom+4+e.offsetHeight<=H-2)break}const w=e.offsetWidth;e.style.transform=`translate(${Math.round(Math.max(6,Math.min(W-w-6,(r.left+r.right-w)/2)))}px,${Math.round(Math.min(r.bottom+4,H-2-e.offsetHeight))}px)`;return e};
+export const show=(note,box,o)=>{fill(note,o);place(box,o)};
+export const hide=()=>{$('#tip').hidden=true};
