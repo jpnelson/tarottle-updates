@@ -1,0 +1,388 @@
+// Scales, the rules. Numbers move the scales, and every step moved is a point. A number pays its points times 1, and 1 more for each card that matches it: the ones its streak carries on, and the others of its suit. After the last card every other card counts once: face cards and Majors on the table, then the frames from left to right, then the trinkets that add to the hand. Last the scales multiply the whole hand: ×4 on the target, ×3, ×2, ×1 for 1, 2 and 3 off, and nothing further out. Nothing counts twice. Any card can hang in a frame and stays all run; only numbers on the table move the scales. A Major can also be laid: it takes one of the five places and works for that reading.
+import {ruleOf,seatClient} from './clients/special.js';
+import {X,xOf,tick,use} from './cross.js';export {X,xOf};
+export const MAX=15,PER=3,SPOTS=5,HAND=4,SLOTS=4,LOW=7;// LOW: hanging and destroying never leave fewer minor cards than this to draw from
+// Difficulty. Each level is one full run: the score each night needs. Winning a level opens the next.
+export const LEVELS=[
+{n:'Apprentice',quota:[150,225,300,400,500]},
+{n:'Reader',quota:[200,350,550,800,1100]},
+{n:'Seer',quota:[450,850,1200,1700,2300]},
+{n:'Oracle',quota:[700,1250,1750,2400,3300]}];
+export const QUOTA=LEVELS[0].quota;
+export const quota=(S,n=S.nt)=>LEVELS[S.lv||0].quota[n];
+// How far from level the target sits, by night: nearest and furthest.
+export const AIM=[[2,5],[2,6],[3,7],[4,8],[4,8]];
+const clamp=v=>Math.max(-MAX,Math.min(MAX,v)),rnd=n=>Math.random()*n|0;
+const mix=a=>{for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+export const SUITS=['Wands','Cups','Swords','Pentacles'];
+// did gets the tally T: c the numbers laid, path the positions of the scales, S the game.
+// go(S,id) runs once when the card counts and gives back the points it added; raise() gives table numbers more ×. x(S,d,id) is what the card adds to the scales' × for finishing d off. now is a line about its current state, for the card's note. b is the build it belongs to. did is the line for a Major that changes how you lay.
+const pairs=T=>T.c.slice(1).map((c,i)=>[T.c[i],c]),lit=c=>c.w>0,size=c=>Math.abs(c.w),up=S=>ruleOf(S).slots?.(S.slots)??S.slots,is=(c,k)=>c.m===k&&(!(c.s>=0)||k==='world'),has=(S,k)=>up(S).some(id=>id&&is(S.all[id],k));
+// The numbers you laid keep their times for the reading: S.x says how many by id, S.worth the steps each one moved, S.at where the scales stood after it. raise gives the cards ids n more, pays that at once, and notes it in S.boost for the picture: [id, its number, n].
+const raise=(S,n,ids=cards(S))=>{let p=0;if(n>0)for(const id of ids){const w=S.worth?.[id];if(!w)continue;p+=w*n;S.x[id]+=n;(S.boost||=[]).push([id,w,n])}return p};
+const lastNum=S=>cards(S).findLast(id=>S.worth?.[id]),crossers=S=>{const o=[];let was=0,v=0;for(const id of cards(S)){const w=S.worth?.[id];if(!w)continue;v=S.at[id];const g=Math.sign(v);if(g){if(was&&g!==was)o.push(id);was=g}}return o};
+const suited=T=>new Set(T.a.filter(c=>!c.m).map(c=>c.s)).size;
+// How far the numbers of the whole deck, hung ones too, lean to the light together. Below 0 is dark.
+export const lean=S=>S.deck.reduce((a,id)=>a+(S.all[id].w||0)*(id===S.flipped?-1:1),0);
+const sum=(S,g)=>S.deck.reduce((a,id)=>a+Math.max(0,g*(S.all[id].w||0)*(id===S.flipped?-1:1)),0);
+const leaning=(S,g)=>`Now +${2*Math.max(0,g*lean(S))} points: dark ${sum(S,-1)}, light ${sum(S,1)}.`;
+// now is shown only while a reading is on, for the ones that count what was laid.
+const live=S=>S.ph==='play';
+// A Major laid in the reading crosses a card: the top minor card of the deck turns over beneath it, in the same place, and is played like any laid card. S.under says which, by the Major's id. S.sp holds one card a place, cards every card laid, crossed ones after their Major, and placeOf the place of one of them.
+export const cards=S=>S.sp.flatMap(id=>S.under?.[id]?[id,S.under[id]]:[id]);
+export const placeOf=(S,id)=>S.sp.findIndex(i=>i===id||S.under?.[i]===id);
+export const BUILDS={pendulum:'Pendulum',exact:'Dead on',heavy:'Heavy hand',lean:'Lopsided deck',growth:'Growth',suits:'Suits and pairs',echo:'Face cards',gamble:'Gamble'};
+// S.tail: the steps your last number moved the scales, for the Hanged Man.
+export const M={
+fool:{n:'The Fool',b:'gamble',get t(){return`${times(N.fool)}.\nYour last hand is 1 card.`},x:()=>N.fool},
+magician:{n:'The Magician',b:'suits',t:'Every number and face card counts as all four suits.'},
+priestess:{n:'High Priestess',b:'suits',t:'If your table cards have all four suits: triple the × of every table number.',now:S=>live(S)&&`Suits so far: ${kinds(S)} of 4.`,go:S=>kinds(S)>3?times2(S,3,laidNums(S)):0},
+empress:{n:'The Empress',b:'growth',get t(){return`Light table numbers: +${N.emp}×.\nGrows by +${N.emp}× each time she counts.`},now:(S,id)=>`Now +${N.emp*((S.grown?.[id]||0)+1)}×.`,go:(S,id)=>{const g=(S.grown?.[id]||0)+1;S.grown={...S.grown,[id]:g};return raise(S,N.emp*g,light(S))}},
+emperor:{n:'The Emperor',b:'heavy',get t(){return`The target moves out to 12.\n${times(N.emperor)}.`},x:()=>N.emperor},
+hierophant:{n:'The Hierophant',b:'suits',t:'If three table cards share a suit: triple the × of their numbers.',now:S=>live(S)&&`Most of one suit so far: ${most(S)} of 3.`,go:S=>times2(S,3,trine(S))},
+lovers:{n:'The Lovers',b:'echo',t:'Two equal table numbers, light or dark: triple the × of each.',now:S=>live(S)&&`Equal so far: ${twins(S).length}.`,go:S=>times2(S,3,twins(S))},
+chariot:{n:'The Chariot',b:'pendulum',get t(){return`Each time the scales change sides: ${times(N.cross).toLowerCase()}.`},now:S=>live(S)&&`Now +${N.cross*crossers(S).length}×.`,x:S=>N.cross*crossers(S).length},
+strength:{n:'Strength',b:'heavy',t:'Every table number scores twice the largest one.',now:S=>live(S)&&laidNums(S).length&&`Largest so far: ${Math.max(...laidNums(S).map(id=>S.worth[id]))}.`,go:S=>{const l=laidNums(S),m=2*Math.max(0,...l.map(id=>S.worth[id]));let p=0;S.worth={...S.worth};for(const id of l){p+=(m-S.worth[id])*S.x[id];S.worth[id]=m}return p}},
+hermit:{n:'The Hermit',b:'gamble',get t(){return`If three slots are empty: ${times(N.free).toLowerCase()}.`},now:S=>`Empty now: ${S.slots.filter(i=>!i).length}.`,x:S=>S.slots.filter(i=>!i).length>2?N.free:0},
+wheel:{n:'Wheel of Fortune',b:'gamble',get t(){return`The scales give +0× to +${N.wheel}×, at random for each client.`},now:(S,id)=>live(S)&&`This client: +${spin(S,id)}×.`,x:(S,d,id)=>spin(S,id)},
+justice:{n:'Justice',b:'exact',get t(){return`On the target: ${times(N.just).toLowerCase()} for each time you finished there this run, this one included.`},now:S=>`Times so far: ${S.ons||0}.`,x:(S,d)=>d?0:N.just*((S.ons||0)+1)},
+hanged:{n:'The Hanged Man',b:'heavy',get t(){return`The last table number gets ${N.hang} times its ×.`},now:S=>live(S)&&lastNum(S)&&`Now ×${S.x[lastNum(S)]}.`,go:S=>{const id=lastNum(S);return id?times2(S,N.hang,[id]):0}},
+death:{n:'Death',b:'growth',get t(){return`Destroys your smallest table number.\nDark table numbers: +${N.dead}× for each card destroyed this run.`},now:S=>`Destroyed so far: ${S.killed}.`,go:S=>{const l=laidNums(S).filter(id=>S.deck.includes(id)).sort((a,b)=>size(S.all[a])-size(S.all[b]));if(l[0])destroy(S,l[0]);return raise(S,N.dead*S.killed,dark(S))}},
+temperance:{n:'Temperance',b:'pendulum',t:'Nothing breaks your streak.',did:T=>pairs(T).some(([a,b])=>lit(a)!==lit(b))&&'The streak goes on'},
+devil:{n:'The Devil',b:'exact',t:'On the target: the scales count three times.\nIf not: nothing scores.'},
+tower:{n:'The Tower',b:'heavy',get t(){return`Table numbers: +${N.tower}× for every 3 steps the scales were from level at their furthest.`},now:S=>live(S)&&`Now +${N.tower*(Math.floor(furthest(S)/3))}×.`,go:S=>raise(S,N.tower*(Math.floor(furthest(S)/3)))},
+star:{n:'The Star',b:'lean',get t(){return`Every number moves the scales toward the target.\nEach one that lands on it: ${times(N.star).toLowerCase()}.`},now:S=>live(S)&&`Now +${N.star*landed(S)}×.`,x:S=>N.star*landed(S),did:T=>T.c.length&&'Every number toward the target'},
+moon:{n:'The Moon',b:'heavy',get t(){return`Dark table numbers: +${N.step}× for each dark number in your deck.`},now:S=>`Now +${N.step*own(S,-1)}×.`,go:S=>raise(S,N.step*own(S,-1),dark(S))},
+sun:{n:'The Sun',b:'heavy',get t(){return`Light table numbers: +${N.step}× for each light number in your deck.`},now:S=>`Now +${N.step*own(S,1)}×.`,go:S=>raise(S,N.step*own(S,1),light(S))},
+judgement:{n:'Judgement',b:'echo',t:'Every table number gets the highest × on the table.',now:S=>live(S)&&S.x&&Object.keys(S.x).length&&`Highest now: ×${Math.max(...Object.values(S.x))}.`,go:S=>{const l=cards(S).filter(id=>S.worth?.[id]),m=Math.max(0,...l.map(id=>S.x[id]));return l.reduce((a,id)=>a+raise(S,m-S.x[id],[id]),0)}},
+world:{n:'The World',b:'lean',get t(){return`Go past 15: you come out at the other end.\nEach time you do: ${times(N.world).toLowerCase()}.`},now:S=>live(S)&&S.round&&`Now +${N.world*S.round}×.`,x:S=>N.world*(S.round||0)}};
+export const KEYS=Object.keys(M);
+// What the scales give more, in words.
+const times=n=>`Scales +${n}×`;
+// Every Major and face card on offer.
+export const IN=Object.keys(M),INC=['fw','fc','fs','fp','cw','cc','cs','cp','qw','qc','qs','qp','kw','kc','ks'];
+export const N={step:1,tower:1,big:3,cross:3,just:1,emp:2,four:3,three:5,pair:4,mage:3,free:8,dead:1,fool:10,emperor:6,wheel:12,world:3,hang:5,star:2,band:3,fork:1,coin:5,qc:1,qs:2,qw:1,lode:1,candle:1,skull:1,blind:1,cat:1,cup:1,clover:1,ring:2,box:5,tinder:8};
+// Every card that works in this reading: on the table, then in the frames.
+const inPlay=S=>[...cards(S),...up(S)].filter(Boolean),light=S=>cards(S).filter(id=>S.all[id].w>0),dark=S=>cards(S).filter(id=>S.all[id].w<0);
+const faces=S=>inPlay(S).filter(id=>S.all[id].e).length,trine=S=>cards(S).filter(id=>S.worth?.[id]&&laidOf(S,S.all[id].s)>2),twins=S=>{const l=cards(S).filter(id=>S.worth?.[id]);return l.filter(id=>l.some(q=>q!==id&&size(S.all[q])===size(S.all[id])))};
+// Numbers on the table, how far the scales ever stood from level, how many numbers landed on the target, and the numbers of one side in the deck, hung ones too.
+const laidNums=S=>cards(S).filter(id=>S.worth?.[id]),furthest=S=>Math.max(...S.path.map(Math.abs)),landed=S=>laidNums(S).filter(id=>S.at[id]===S.goal).length,own=(S,g)=>S.deck.filter(id=>(S.all[id].w||0)*g>0).length;
+// Makes the × of the cards ids k times as high.
+const times2=(S,k,ids)=>ids.reduce((a,id)=>a+raise(S,(k-1)*S.x[id],[id]),0);
+// The Magician: every number and face card counts as all four suits.
+const wild=S=>works(S,'magician');
+// The Wheel's luck for one client. It holds still, so that what the dial shows is what you get.
+const spin=(S,id=0)=>{const x=Math.sin(S.nt*78.233+S.cl*37.719+(S.aim||0)*4.1+id*9.7+(S.met?.length||0)*2.3)*43758.5453;return Math.floor((x-Math.floor(x))*(N.wheel+1))};
+// How many cards called e are in play.
+const laidOr=(S,e)=>inPlay(S).filter(id=>S.all[id].e===e).length;
+// Who adds to the × of the scales for finishing d off, and how much: [name, ×, the card's id or 0]. Names are Majors, face cards, trinkets.
+// What a face card or a Major does: a crossed Major has its own effect in place of the Major's.
+export const doer=c=>c.m?xOf(c)||M[c.m]:C[c.e];
+export const extra=(S,d=off(S))=>[...inPlay(S).map(id=>{const c=S.all[id],k=c.m||c.e;return[k,(doer(c)?.x?.(S,d,id)||0),id]}),...(S.tr||[]).map(k=>[k,TR[k].x?.(S,d)||0,0])].filter(e=>e[1]);
+// What the closeness alone gives, and the whole × of the scales. Past N.band off there is none, whatever would add to it.
+export const nearness=d=>d>N.band?0:N.band+1-d;
+export const scale=(S,d=off(S))=>{if(d>N.band)return 0;const n=inPlay(S).filter(id=>is(S.all[id],'devil')).length;return n&&d?0:(nearness(d)+extra(S,d).reduce((a,e)=>a+e[1],0))*3**n};
+// The other cards of c's suit in play, laid or in a frame.
+export const mates=(S,c)=>c.m?[]:[...plainMates(S,c),...inPlay(S).filter(id=>S.all[id].y&&S.all[id].s===c.s)];
+const plainMates=(S,c)=>c.m?[]:inPlay(S).filter(id=>id!==c.id&&!S.all[id].m&&(S.all[id].s===c.s||wild(S)));
+// A number pays its points times x: 1, and 1 more for each card that matches it. The numbers its streak carries on match (only as it is laid), and so do the other cards of its suit; one that is both counts twice. Face cards and Majors have no times of their own.
+// ids: the streak's cards, suits: the suit's, fork: what the Tuning Fork adds.
+export const match=(S,c,laid=1)=>{const ids=laid?before(S,c):[],suits=c.w?mates(S,c):[],fork=ids.length&&owns(S,'fork')?N.fork:0;return{ids,suits,fork,x:c.w?1+ids.length+suits.length+fork:1}};
+const step1=d=>Math.abs(d)>16?d-31*Math.sign(d):d,moved=(S,g)=>S.path.slice(1).reduce((a,v,i)=>a+Math.max(0,g*(S.round?step1(v-S.path[i]):v-S.path[i])),0),reached=S=>S.path.some(v=>Math.abs(v)>=12),bigs=S=>cards(S).filter(id=>size(S.all[id])>5).length;
+// A card counts: it adds its points to those so far and says how many. Each one does so once a client.
+const once=(S,id)=>{const c=S.all[id],e=C[c.e];let p=0;if(c.m)p=doer(c).go?.(S,id)||0;else if(c.w)p=size(c)*match(S,c,0).x;else{p=e.pts?.(S)||0;if(e.coins)S.coined=(S.coined||0)+e.coins;if(c.e==='ks'){const k=destroy(S,lastMinor(S));if(k){S.cut=k;p+=Q.cut}}}S.pot+=p;return p};
+// The court cards: minor cards with an effect and no weight, {id,s,w:0,e:'fw'}. They are laid in the reading like numbered cards, so each one costs a position.
+// pts(S) is the points it adds, x(S,d) what it adds to the scales' ×, coins the lire, more the cards each hand has on top.
+// Each card does one thing, the same laid or in a frame, and counts once at the end.
+// d is what the table says as it is laid. The scan has no King of Coins, so there are 15. Keys are their art names. Q holds the numbers.
+export const Q={streak:15,dead:45,step:7,coins:2,wand:20,cut:30,page:20,long:3};
+// How many cards of suit s are laid in this reading so far, faces too.
+const laidOf=(S,s)=>cards(S).filter(id=>S.all[id].y&&S.all[id].s===s).length+cards(S).filter(id=>!S.all[id].m&&(S.all[id].s===s||wild(S))).length,most=S=>Math.max(...[0,1,2,3].map(s=>laidOf(S,s))),kinds=S=>[0,1,2,3].filter(s=>laidOf(S,s)).length;
+export const C={
+fw:{d:'Adds points',n:'Page of Wands',get t(){return`+${Q.page} points.`},pts:()=>Q.page},
+fc:{d:'1 more card a hand',n:'Page of Cups',soon:1,t:'Your hands have 1 more card.',more:1},
+fs:{d:'1 off is on target',n:'Page of Swords',t:'1 off counts as on the target.'},
+fp:{d:'Your cards stay',n:'Page of Pentacles',soon:1,t:'Cards you do not lay stay in your hand.'},
+cw:{d:'Counts your streak',n:'Knight of Wands',get t(){return`+${Q.streak} points for each number in your longest streak.`},now:S=>live(S)&&`Longest streak so far: ${S.long||0}.`,pts:S=>Q.streak*(S.long||0)},
+cc:{d:'If on the target',n:'Knight of Cups',get t(){return`On the target: +${Q.dead} points.`},pts:S=>off(S)?0:Q.dead},
+cs:{d:'Counts steps from level',n:'Knight of Swords',get t(){return`+${Q.step} points for each step the scales are from level.`},now:S=>live(S)&&`Now ${plus(Q.step*Math.abs(S.b))}.`,pts:S=>Q.step*Math.abs(S.b)},
+cp:{d:'More lire',n:'Knight of Pentacles',get t(){return`+${Q.coins} lire.`},coins:Q.coins},
+qw:{d:'Pays for a streak',n:'Queen of Wands',get t(){return`If you have a streak of ${Q.long} or more: ${times(N.qw).toLowerCase()}.`},now:S=>live(S)&&`Longest streak so far: ${S.long||0}.`,x:S=>(S.long||0)>=Q.long?N.qw:0},
+qc:{d:'Raises the scales',n:'Queen of Cups',get t(){return`${times(N.qc)}.`},x:()=>N.qc},
+qs:{d:'If on the target',n:'Queen of Swords',get t(){return`On the target: ${times(N.qs).toLowerCase()}.`},x:(S,d)=>d?0:N.qs},
+qp:{d:'Counts your lire',n:'Queen of Pentacles',get t(){return`+${N.coin} points for each lira you have.`},now:S=>`Now ${plus(N.coin*(S.lire||0))}.`,pts:S=>N.coin*(S.lire||0)},
+kw:{d:'Counts the Wands',n:'King of Wands',get t(){return`+${Q.wand} points for each Wands table card.`},now:S=>live(S)&&`Now ${plus(Q.wand*laidOf(S,0))}.`,pts:S=>Q.wand*laidOf(S,0)},
+kc:{d:'Counts the Cups',n:'King of Cups',get t(){return`+${Q.wand} points for each Cups table card.`},now:S=>live(S)&&`Now ${plus(Q.wand*laidOf(S,1))}.`,pts:S=>Q.wand*laidOf(S,1)},
+ks:{d:'Destroys a card',n:'King of Swords',get t(){return`Destroys the last number or face card on the table.\nIf he does: +${Q.cut} points.`},now:S=>live(S)&&(loose(S)<=LOW?'Your deck is too small to destroy a card, so he does nothing.':lastMinor(S)?`Last so far: ${lastName(S)}.`:'No card on the table yet.')}};
+export const COURTS=Object.keys(C).filter(k=>INC.includes(k));
+// For the page. framed is the line for a card with a suit in a frame, what it gives there on top. hungSays is what the table says as a hung card acts.
+const pts=n=>`${n} point${n===1?'':'s'}`;
+export const framed=c=>c.w?`+${pts(size(c))}.\n+1× for each other ${SUITS[c.s]} card in play.`:'';
+// What a framed number would pay now.
+export const framedSays=(S,c)=>{const x=match(S,c,0).x;return c.w&&x>1?`Now ×${x}: ${size(c)*x} points.`:''};
+// The points of a framed number as things stand, and the frames whose card has the suit of c.
+export const framedNow=(S,c)=>c.w?size(c)*match(S,c,0).x:0;
+export const kin=(S,c)=>c.m?[]:up(S).flatMap((id,j)=>id&&S.all[id].y&&S.all[id].s===c.s?[j]:[]).concat(up(S).flatMap((id,j)=>id&&!S.all[id].m&&(S.all[id].s===c.s||wild(S))?[j]:[]));
+const plus=n=>`+${n} ${n===1?'point':'points'}`;
+export const hungSays=c=>c.e?C[c.e].d:'';
+// Minor cards that can still be drawn: all but the hung ones.
+const loose=S=>S.deck.filter(i=>!S.all[i].m&&!S.slots.includes(i)).length;
+// "Minor card" is a word for this file only. The player reads "number or face card".
+// The name of the last one laid, as it is in the deck: the Hand Mirror turns a number for one client only.
+const lastName=S=>{const id=lastMinor(S),c=S.all[id];return name(id===S.flipped?{...c,w:-c.w}:c)};
+// The last minor card laid, or the n-th from the end.
+const lastMinor=(S,n=1)=>cards(S).filter(id=>minor(S,id)).at(-n);
+// Majors cannot be destroyed.
+const destroy=(S,id)=>{if(loose(S)<=LOW||!S.deck.includes(id)||S.all[id].m)return 0;S.deck=S.deck.filter(i=>i!==id);S.draw=S.draw?.filter(i=>i!==id);S.hand=S.hand.filter(i=>i!==id);S.killed++;(S.ash||=[]);S.ash=[...S.ash,id];S.coined=(S.coined||0)+2*inPlay(S).filter(i=>S.all[i].m==='death'&&S.all[i].s===3).length;return id};
+// Whether the client's own rule voids the reading.
+const voids=(S,d)=>{const q=ruleOf(S);if(!q.score)return false;const T={S,x:1,d,path:S.path};q.score(T,S);return!T.x};
+// The score for finishing d off the target. S.pot holds the whole hand by then: closing() has counted every card.
+// sum is the hand, mult the × of the scales with all that adds to it, base the part of it for closeness alone, extra who added what, p the score. from is what the table numbers paid. L: [name, words, slot, place, whose, links, trinket, card's id].
+export const tally=(S,d)=>{const damned=!!d&&works(S,'devil'),lost=d>N.band||damned||voids(S,d),mult=lost?0:scale(S,d),ex=lost?[]:extra(S,d),sum=S.pot,from=S.before??S.pot,p=sum*mult;
+  const L=[['Points',String(sum)],['Finish',lost?d>N.band?`${d} off: nothing scores`:damned?`${d} off with the Devil: nothing scores`:'Nothing pays':`${d?d+' off':'On the target'}: ×${mult}`]],nm=k=>(M[k]||C[k]||TR[k]).n;
+  if(!lost){for(const[k,n,id]of ex)if(!has(S,'devil')||!d)L.push([nm(k),`+${n}×`,null,null,[],[],id?undefined:k,id||undefined]);for(const[k,n]of S.gave||[])if(n)L.push([nm(k),`+${n} points`,null,null,[],[],k])}
+  return{p,swing:p,x:lost?0:1,k:1,d,off:d,near:lost?0:1,lost,sum:lost?0:sum,mult,base:lost?0:nearness(d),extra:ex,twice:!lost&&!d&&works(S,'devil')?1:0,hand:lost?0:from,from,fire:S.fire||[],L}};
+// The × the whole hand gets if the scales finish at v, with everything counted, and 0 where nothing scores. The dial shows it.
+export const timesAt=(S,v)=>{if(Math.abs(v)>MAX)return 0;const E={...S,b:v,path:[...S.path,v]},d=off(E,v);return d>N.band||voids(E,d)?0:scale(E,d)};
+export const nearAt=timesAt,handAt=(S,v)=>timesAt(S,v)>0;
+// Clients are the deck's own court cards. l: wants a light reading, d: wants a dark one.
+const aim=n=>{const[a,b]=AIM[n],v=a+rnd(b-a+1);return v};
+// Where the scales would go if c were laid now. Use this for previews.
+export const to=(S,c)=>c.w?rest(S,S.b+heft(S,c)):S.b;
+
+
+// How far a plain card would move the scales.
+const heft=(S,c)=>aimed(S,c.w)*far(S,c);
+// Lead Weights double every number, the Whetstone Swords.
+const far=(S,c)=>(owns(S,'lead')?2:1)*(c.s===2&&owns(S,'whet')?2:1);
+// The Star turns every number toward the target. On the target, a number keeps its own side.
+const aimed=(S,w)=>works(S,'star')?Math.abs(w)*(Math.sign(target(S)-S.b)||Math.sign(w)):w;
+// How many cards this reading takes: Judgement adds one, hung or laid.
+export const spots=()=>SPOTS;
+// The target that counts now.  off is how far v is from it.
+export const target=S=>S.goal;
+// The Page of Swords makes 1 off count as on it.
+export const off=(S,v=S.b)=>{const d=Math.abs(v-target(S,v));return d===1&&laidOr(S,'fs')?0:d};
+// The Emperor moves the target out to 12 on its side, while he hangs or once he is laid. S.aim is where the client put it.
+const reach=S=>{if(S.ph==='play'&&S.aim)S.goal=works(S,'emperor')?12*Math.sign(S.aim):S.aim};
+// Where the scales come to rest at v: they stop at the ends, unless the World makes them a circle.
+const rest=(S,v)=>{if(works(S,'world'))while(Math.abs(v)>MAX)v-=Math.sign(v)*(2*MAX+1);return clamp(v)};
+// Whether a Major works in this reading, hung or laid.
+// Trinkets: small things outside the deck, held in S.tr, that change one rule for the whole run. Bought in the shop between nights, HOLD at most.
+// x(S,d) adds to the × of the scales, p(S) adds points to the hand after the frames and gives them back. The ones that act elsewhere have neither.
+export const HOLD=3;
+// The longest streak of dark numbers laid, for the Black Cat. Cards without a number do not break it, and the Red Thread lets it skip one light card, as in run().
+const darkRow=S=>{const l=cards(S).map(id=>S.all[id].w).filter(Boolean);let best=0;l.forEach((_,i)=>{let gap=owns(S,'thread')?1:0,n=0;for(const w of l.slice(i))if(w<0)n++;else if(gap&&n)gap=0;else break;best=Math.max(best,n)});return best};
+const riches=S=>Math.floor((S.lire||0)/N.box);
+export const TR={
+ball:{n:'Crystal Ball',cost:7,t:'You see your next hand.'},
+mirror:{n:'Hand Mirror',cost:5,t:'Once a client: switch a number in your hand between light and dark.'},
+hourglass:{n:'Hourglass',cost:5,t:'You can end a reading early.\nFor each card not laid: scales +1×.',now:S=>canStop(S)&&`Now +${spots(S)-S.sp.length}× if you stop here.`,x:S=>S.left||0},
+candle:{n:'Black Candle',cost:5,get t(){return`${times(N.candle)}.\nEach hand has 1 card less.`},x:()=>N.candle},
+skull:{n:'Glass Skull',cost:6,get t(){return`${times(N.skull)}.\nIf you finish 2 or more off: this breaks.`},x:()=>N.skull},
+blind:{n:'Blindfold',cost:6,get t(){return`${times(N.blind)}.\nThe target is hidden until you have laid 4 cards.`},x:()=>N.blind},
+cat:{n:'Black Cat',cost:4,get t(){return`If you lay a dark streak of 3 or more: ${times(N.cat).toLowerCase()}.`},now:S=>live(S)&&(darkRow(S)>2?`Now +${N.cat}×.`:`Longest dark streak so far: ${darkRow(S)}.`),x:S=>darkRow(S)>2?N.cat:0},
+lead:{n:'Lead Weights',cost:6,t:'Numbers move the scales twice as far.'},
+bell:{n:'Brass Bell',cost:8,t:'You read for 4 clients each night.'},
+dice:{n:'Bone Dice',cost:5,t:'Once a client: swap your hand for a new one.'},
+key:{n:'Skeleton Key',cost:3,t:'Your first hand for each client has a Major.'},
+thread:{n:'Red Thread',cost:3,t:'Your streak survives one card of the other side.'},
+fork:{n:'Tuning Fork',cost:6,get t(){return'Each number that carries on a streak: +1×.'}},
+box:{n:'Money Box',cost:4,get t(){return`Table numbers: +1× for each ${N.box} lire you have.`},now:S=>`Now +${riches(S)}×.`,p:S=>raise(S,riches(S))},
+purse:{n:'Purse',cost:3,get t(){return`+${PAY.purse} lira from each client who pays.`}},
+lode:{n:'Lodestone',cost:7,get t(){return`${times(N.lode)}.`},x:()=>N.lode},
+music:{n:'Music Box',cost:7,t:'Scales +1× for each client you already read for tonight.',now:S=>live(S)&&`Now +${S.cl}×.`,x:S=>Math.max(0,S.cl||0)},
+tinder:{n:'Tinderbox',cost:5,get t(){return`+${N.tinder} points for each Wands table card.`},now:S=>live(S)&&`Now +${N.tinder*laidOf(S,0)} points.`,p:S=>{const n=N.tinder*laidOf(S,0);return n}},
+cup:{n:'Loving Cup',cost:6,t:'For every two Cups table cards: scales +1×.',now:S=>live(S)&&`Cups so far: ${laidOf(S,1)}.`,x:S=>N.cup*(laidOf(S,1)>>1)},
+whet:{n:'Whetstone',cost:4,t:'Swords numbers move the scales twice as far.'},
+penny:{n:'Lucky Penny',cost:4,t:'If a client pays: +1 lira for each Pentacles table card.',now:S=>live(S)&&`Now +${laidOf(S,3)} lire.`},
+clover:{n:'Clover',cost:5,get t(){return`If your table cards have all four suits: ${times(N.clover).toLowerCase()}.`},now:S=>live(S)&&(kinds(S)>3?`Now +${N.clover}×.`:`Suits so far: ${kinds(S)} of 4.`),x:S=>kinds(S)>3?N.clover:0},
+ring:{n:'Signet Ring',cost:5,get t(){return`If four table cards share a suit: ${times(N.ring).toLowerCase()}.`},now:S=>live(S)&&(most(S)>3?`Now +${N.ring}×.`:`Most of one suit so far: ${most(S)}.`),x:S=>most(S)>3?N.ring:0}};
+export const TRINKETS=Object.keys(TR);
+// The ones that add to the scales.
+export const FRAMES=TRINKETS.filter(k=>TR[k].x);
+// The trinkets the shop may offer. Take a key out to keep one off sale.
+export const STOCK=TRINKETS.slice();
+export const owns=(S,k)=>!!S.tr&&S.tr.includes(k);
+// How many clients a night has.
+export const per=S=>PER+(owns(S,'bell')?1:0);
+// Whether the target is hidden now, by the widow or by the Blindfold.
+export const hidden=S=>S.ph==='play'&&(!!ruleOf(S).hidden?.(S)||owns(S,'blind')&&S.sp.length<4);
+export const works=(S,k)=>has(S,k)||S.sp.some(id=>is(S.all[id],k));
+// A streak is numbers of one side, one after another. This is how long it would be with c laid now.
+// Only numbers you lay count, by the side printed on them. A court card between two of them does not break the streak, and hung cards are never part of it.
+// With Temperance nothing breaks it: every number laid belongs to it.
+export const run=(S,c)=>1+before(S,c).length;
+// The numbers already laid that c would carry on, first to last.
+export const before=(S,c)=>{if(!c.w)return[];const l=cards(S).filter(id=>S.all[id].w),up=id=>S.all[id].w>0,to=c.w>0,same=[];if(works(S,'temperance'))return l;
+  // The Red Thread lets a streak skip one card of the other side.
+  let gap=owns(S,'thread')?1:0;for(let i=l.length;i--;){if(up(l[i])===to)same.unshift(l[i]);else if(gap&&i)gap=0;else break}
+  return same};
+// Draws one minor card, one that fits ok if there is any. Majors met on the way come too, on top of the hand and never more than six cards in all, so owning many never leaves you short of cards to lay.
+const minor=(S,id)=>!S.all[id].m;
+// Cards in a frame never move the scales, so what you see after the last card is where you finish.
+// Steps moved from f to S.b. Round the circle, all of g counts.
+const trip=(S,f,g)=>{if(g&&Math.abs(f+g)>MAX&&works(S,'world')){S.round=(S.round||0)+1;return Math.abs(g)}return Math.abs(S.b-f)};
+const opening=S=>{S.open=[];S.own=[]};
+// Counts the hand after the last card, 3 off or closer: Majors and face cards on the table in the order laid, then the frames from left to right, once each, then the trinkets that add to it.
+// S.res.fire has one entry for each, for the animation: {slot (-1 on the table), spot (-1 in a frame), id, kind: 'add' or 'none', amount, total: points after it, lire: 0, why: places in the reading that earned it, boost: what it gave the table numbers, [id, its number, how many × more]}. For a number also own, x and suits, as in S.pay: it paid own times x.
+// S.before is what the numbers paid as they were laid, S.gave what each trinket added.
+const closing=S=>{S.open=[];S.fire=[];S.gave=[];S.before=S.pot;if(off(S)>N.band)return;tick(S);
+  for(const[id,j,i]of[...cards(S).filter(id=>!S.all[id].w).map(id=>[id,-1,placeOf(S,id)]),...up(S).map((id,j)=>[id,j,-1])]){if(!id)continue;S.boost=[];const c=S.all[id],own=c.w?{own:size(c),...match(S,c,0)}:{},v=once(S,id);if(j>=0)S.open.push([j,id,v,S.b,S.b]);
+    S.fire.push({slot:j,spot:i,id,kind:v?'add':'none',amount:v,total:S.pot,lire:0,...S.boost.length?{boost:S.boost}:{},...own,why:earners(S,c)})}
+  for(const k of S.tr||[]){S.boost=[];const v=TR[k].p?.(S)||0;S.pot+=v;if(v)S.gave.push([k,v])}};
+const earners=(S,c)=>{const l=cards(S).filter(id=>!S.all[id].m),at=f=>[...new Set(l.filter(f).map(id=>placeOf(S,id)))],k=c.m||c.e,s=k==='kw'?0:k==='kc'?1:-1;if(c.w)return at(id=>S.all[id].s===c.s);if(c.m&&S.boost.length)return at(id=>S.boost.some(b=>b[0]===id));return s>=0?at(id=>S.all[id].s===s):[]};
+// The game as it would stand if the reading ended now, with the hung cards done: read pot and open from it, or give it to tally. S itself does not change.
+export const ending=(S,left=0)=>{const E={...S,left,path:[...S.path],worth:{...S.worth},x:{...S.x},boost:[]};if(S.ph==='play'&&S.sp.length<spots(S))closing(E);return E};
+const hangs=(S,e)=>up(S).some(id=>id&&S.all[id].e===e);
+const shuffle=S=>{S.draw=mix(S.deck.filter(id=>!S.hand.includes(id)&&!cards(S).includes(id)&&!S.slots.includes(id)))};
+const pull=(S,ok,top=2)=>{if(ok)for(let g=0;g<2;g++){const i=S.draw.findLastIndex(id=>minor(S,id)&&ok(S.all[id]));if(i>=0){S.hand.push(S.draw.splice(i,1)[0]);return}if(!g)shuffle(S)}
+  for(let g=0;g<80;g++){if(!S.draw.length)shuffle(S);if(!S.draw.length)return;
+  const id=S.draw.pop();if(minor(S,id)){S.hand.push(id);return}if(S.hand.filter(i=>S.all[i].m).length<top)S.hand.push(id)}};
+// The card a Major crosses: the top minor card of the deck. If none is left there, the cards let go this reading are shuffled back in, and last of all the hand itself.
+const turnUp=S=>{for(let g=0;g<3;g++){const i=S.draw.findLastIndex(id=>minor(S,id)&&S.deck.includes(id)&&!S.hand.includes(id)&&!cards(S).includes(id)&&!S.slots.includes(id));if(i>=0)return S.draw.splice(i,1)[0];
+  if(!g){shuffle(S);S.draw=S.draw.filter(id=>!(S.peek||[]).includes(id))}else{const l=[...S.hand,...S.peek||[]].filter(id=>minor(S,id)&&S.deck.includes(id)&&!cards(S).includes(id)&&!S.slots.includes(id)),k=l[rnd(l.length)];if(!k)return 0;S.hand=S.hand.filter(id=>id!==k);S.peek=(S.peek||[]).filter(id=>id!==k);return k}}return 0};
+const deal=S=>{hand(S);S.peek=[];if(S.ph==='play'&&owns(S,'ball')&&S.sp.length<spots(S)-1)look(S)};
+const hand=S=>{const last=S.sp.length===spots(S)-1&&works(S,'fool')||!S.sp.length&&up(S).some(i=>i&&S.all[i].m==='fool'&&S.all[i].s===1),ok=0,more=C.fc.more*laidOr(S,'fc'),keep=!last&&(hangs(S,'fp')||cards(S).some(id=>S.all[id].e==='fp'));
+  if(!keep)S.hand=[];S.sel=0;S.down={};if(last)S.fooled=S.sp.length;
+  // The Crystal Ball has already drawn these. One laid or hung since is replaced, and so are those a Page of Swords would not pick.
+  const seen=(S.peek||[]).filter(id=>S.deck.includes(id)&&!cards(S).includes(id)&&!S.slots.includes(id)&&!S.hand.includes(id)&&(!ok||!minor(S,id)||ok(S.all[id])));
+  S.draw=S.draw.filter(id=>!seen.includes(id)&&!cards(S).includes(id)&&!S.slots.includes(id)&&!S.hand.includes(id));
+  if(last){const k=seen.find(id=>minor(S,id));if(k)S.hand.push(k);else pull(S,ok);return}
+  const n=Math.min((ruleOf(S).hand?.()??HAND)-(owns(S,'candle')?1:0)+more,6-S.hand.filter(id=>!minor(S,id)).length);for(const id of seen){const m=S.hand.filter(i=>!minor(S,i)).length;if(minor(S,id)?S.hand.length-m<n:m<Math.min(2,6-n))S.hand.push(id)}
+  for(let g=0;g<9&&S.hand.filter(id=>minor(S,id)).length<n;g++)pull(S,ok,Math.min(2,6-n));
+  // The Skeleton Key puts a Major in the first hand.
+  if(!S.sp.length&&owns(S,'key')&&S.hand.every(id=>minor(S,id))){const i=mix(S.deck.filter(id=>!minor(S,id)&&!S.slots.includes(id)))[0];if(i){S.hand.push(i);S.draw=S.draw.filter(k=>k!==i)}}};
+// Draws the hand after this one ahead of time, as if this hand had gone back, for the Crystal Ball. Cards of the current hand can be among them.
+const look=S=>{const h=S.hand,E={...S,hand:[]};E.draw=[...S.draw];hand1(E);S.draw=E.draw;S.peek=E.hand;S.hand=h};
+const hand1=S=>{const n=Math.min((ruleOf(S).hand?.()??HAND)-(owns(S,'candle')?1:0)+C.fc.more*laidOr(S,'fc'),6);for(let g=0;g<9&&S.hand.filter(id=>minor(S,id)).length<n;g++)pull(S,0,Math.min(2,6-n))};
+// Hanging the Fool over the last hand still costs you that hand.
+// Taking Judgement down after the fifth card ends the reading.
+const hung=(S,id)=>{S.sel=0;S.peek=(S.peek||[]).filter(i=>i!==id);reach(S);if(S.sp.length>=spots(S))finish(S);else if(works(S,'fool')&&S.sp.length===spots(S)-1&&S.fooled!==S.sp.length)deal(S)};
+// Takes the card of slot k off the wall and into the hand. S.down remembers, until the next hand, where it hung, so that it can go back as if it had never moved.
+const drop=(S,k)=>{const id=S.slots[k];S.slots[k]=0;S.hand.push(id);(S.down||={})[id]={k}};
+// Why the hung card id may not come down into the hand, in words for the player, or '' if it may. Not into a full hand of FULL, not the Fool once he has cut the last hand, and not Judgement when that would end the reading or make this the Fool's last hand.
+export const FULL=6;
+export const noTake=(S,id)=>{if(S.ph!=='play'||!id||!S.slots.includes(id))return 'Not now.';const m=S.all[id].s>=0?'':S.all[id].m,n=S.sp.length;if(m==='fool'&&n>=spots(S)-1)return 'The Fool has already cut this hand to one card.';if(m==='judgement'){const E={...S,slots:S.slots.map(i=>i===id?0:i)};if(n>=spots(E)-(works(E,'fool')?1:0))return 'Too late to take Judgement down for this client.'}return S.hand.length>=FULL?`Your hand is full (${FULL} cards).`:''};
+export const canTake=(S,id)=>!noTake(S,id);
+// A card that came down since this hand was dealt may go back to its own empty frame. That is no new hanging.
+const back=(S,id,k)=>S.down?.[id]?.k===k&&!S.slots[k];
+const finish=S=>{closing(S);settle(S)};
+// Whether a card may be laid in the reading, from the hand or down from a frame: any, but for the Fool in the last position, where there is no last hand for him to take.
+export const canLay=(S,id)=>S.ph==='play'&&(S.hand.includes(id)||S.slots.includes(id))&&!(is(S.all[id],'fool')&&S.sp.length===spots(S)-1);
+// Whether a card in hand may go in slot k. A minor card costs you that card of the hand, so one must be left to lay, and enough to draw from.
+export const canHang=(S,id,k)=>S.ph==='play'&&S.hand.includes(id)&&(!minor(S,id)||S.hand.filter(i=>minor(S,i)).length>1&&(back(S,id,k)||loose(S)>LOW||!!S.slots[k]&&minor(S,S.slots[k])));
+export const say=v=>v===0?'level':(v>0?'light ':'dark ')+Math.abs(v);
+// A crossed Major is named after both: The Moon of Cups. words is all a card's text.
+export const words=c=>c.m||c.e?doer(c).t:'';
+export const name=c=>c.m?(xOf(c)?(c.m==='wheel'?'Wheel':M[c.m].n)+' of '+SUITS[c.s]:M[c.m].n):c.e?C[c.e].n:`${say(c.w)[0].toUpperCase()+say(c.w).slice(1)}, ${SUITS[c.s]}`;
+export const art=c=>c.m?c.m+(c.y?'+'+art(c.y):''):c.e||'wcsp'[c.s]+Math.abs(c.w);
+// The scanned deck has no Seven of Cups, Three of Coins or Ace of Wands, so those are never made.
+const exists=(s,n)=>n>0&&n<9&&!(s===1&&n===7||s===3&&n===3||s===0&&n===1);
+// Numbered cards on offer: a heavy one (6 to 8) for each side, so a deck can always lean, and a smaller one.
+const plain=([a,b,g=rnd(2)])=>{for(;;){const n=a+rnd(b-a+1),s=rnd(2)+(g?0:2);if(exists(s,n))return{w:g?n:-n,s}}};
+const has1=(S,k)=>S.deck.some(id=>S.all[id].m===k&&!(S.all[id].s>=0)||S.all[id].e===k);
+const some=(S,keys,n)=>mix(keys.filter(k=>!has1(S,k))).slice(0,n);
+export const RARE=18;
+const crossed=(S,not=[])=>{for(let g=0;;g++){const m=IN[rnd(IN.length)],s=rnd(4);if(g<99&&(not.includes(m)||S.deck.some(id=>S.all[id].m===m&&S.all[id].s===s)))continue;let y;do y=plain([1,8]);while(y.s!==s);return{m,s,y}}};
+const majors=(S,n)=>{const o=[];if(rnd(100)<RARE*n){const m=some(S,IN,1)[0];if(m)o.push({m})}while(o.length<n)o.push(crossed(S,o.map(c=>c.m)));return o};
+export const courtCard=e=>({s:'wcsp'.indexOf(e[1]),w:0,e});
+// On offer: numbered cards only before the first client. After each night the shop opens instead. Otherwise numbered cards, and half the time an effect card, a Major or a court, in place of one.
+const offer=S=>{const o=mix([[1,5],[6,8,0],[6,8,1]]).map(plain);
+  if(S.cl>=0&&rnd(2)){const k=rnd(2)?majors(S,1)[0]:some(S,COURTS,1).map(courtCard)[0];if(k)o[o.findIndex(c=>Math.abs(c.w)<6)]=k}return o};
+// The shop, open after each night but the last. S.lire is what you have. A client pays 1 lira for each × that closeness gives: 4 on the target down to 1 at 3 off. A night won pays NIGHT more.
+// S.shop: tr the trinkets on sale, cards [{c,cost}] with the dearer Majors first, cut the price of destroying a card, roll the price of a new stock. 0 is sold or used.
+export const PAY={night:0,purse:1},COST={major:5,court:3,cut:2,roll:1,most:3,cross:2,rare:3};
+const stock=S=>{const held=S.tr||[];return{tr:mix(STOCK.filter(k=>!held.includes(k))).slice(0,3),cards:[...majors(S,2).map(c=>({c,cost:COST.major+(c.y?0:COST.rare)})),...some(S,COURTS,1).map(e=>({c:courtCard(e),cost:COST.court}))]}};
+const open=S=>{S.shop={...stock(S),cut:COST.cut,roll:COST.roll};S.ph='shop'};
+export const sellFor=k=>Math.floor(TR[k].cost/2);
+export const canBuy=(S,kind,i)=>{if(S.ph!=='shop')return false;const x=S.shop[kind]?.[i];return !!x&&S.lire>=(kind==='tr'?TR[x].cost:x.cost)&&(kind!=='tr'||S.tr.length<HOLD)};
+// Whether the shop will destroy this card: a minor one, hung or not, while enough are left to draw from.
+export const canCut=(S,id)=>S.ph==='shop'&&!!S.shop.cut&&S.lire>=S.shop.cut&&S.deck.includes(id)&&minor(S,id)&&(loose(S)>LOW||S.slots.includes(id));
+// Crossing, in the shop: a Major you own takes a number or face card across it, which leaves the deck, and stays where it was, also in a frame. One already crossed can be crossed again with another suit, and its old card is gone. The first of a visit costs COST.cross, each next one 1 more.
+export const canCross=(S,a,b)=>S.ph==='shop'&&S.lire>=crossCost(S)&&(!a||S.deck.includes(a)&&!!S.all[a].m)&&(!b||S.deck.includes(b)&&minor(S,b)&&!(a&&S.all[a].s===S.all[b].s)&&(loose(S)>LOW||S.slots.includes(b)));
+export const crossCost=S=>COST.cross+(S.shop?.crossed||0);
+const add=(S,c)=>{const id=S.nid++;S.all[id]={...c,id};S.deck.push(id);S.draw=S.draw.filter(i=>S.deck.includes(i)&&!S.slots.includes(i));S.draw.push(id)};
+// A new card goes on top of the deck, or straight into frame k (0 to 2). The card that hung there goes back into the deck, at a random place: there is no hand between clients.
+// putNo says why card c may not go into frame k, or '': any card may go into any frame.
+export const putNo=(S,c,k)=>(S.ph==='gain'||S.ph==='shop')&&c&&Number.isInteger(k)&&k>=0&&k<S.slots.length?'':'Not now.';
+export const canPut=(S,c,k)=>!putNo(S,c,k);
+const gainTo=(S,c,k)=>{add(S,c);if(!canPut(S,c,k))return;const id=S.draw.pop(),old=S.slots[k];S.slots[k]=id;if(old)S.draw.splice(rnd(S.draw.length+1),0,old)};
+// Trinkets with a button. Each works once a client.
+export const canFlip=(S,id)=>S.ph==='play'&&owns(S,'mirror')&&!S.flipped&&S.hand.includes(id)&&!!S.all[id].w;
+export const canRedraw=S=>S.ph==='play'&&owns(S,'dice')&&!S.redrawn;
+export const canStop=S=>S.ph==='play'&&owns(S,'hourglass')&&S.sp.length>0;
+const seat=S=>{S.lire??=0;S.tr??=[];S.flipped=S.redrawn=S.left=S.broke=0;S.peek=[];S.long=0;S.tail=0;S.pay=0;S.aim=S.goal=aim(S.nt)*seatClient(S,S.cl===per(S)-1);S.coined=0;S.fire=[];S.before=0;S.round=0;S.b=0;S.mv=0;S.cut=0;S.pot=0;S.path=[0];S.sp=[];S.got=[];S.gone=0;S.hungAny=0;S.down={};S.under={};S.worth={};S.x={};S.at={};S.boost=[];S.fooled=0;S.ph='play';reach(S);opening(S);deal(S)};
+
+
+// gone is the card Death took, born the copy the Empress made. lv is the level, streak the readings in a row that ended dead on.
+// Clients in a row you hung nothing for.
+const settle=S=>{S.calm=S.hungAny?0:(S.calm||0)+1;S.born=0;if(0){const c=lastMinor(S);if(c){S.born=S.nid++;S.all[S.born]={...S.all[c],id:S.born};if(c===S.flipped)S.all[S.born].w*=-1}}
+  S.res=tally(S,off(S));if(S.born){S.deck.push(S.born);S.copied=(S.copied||0)+1}S.pts+=S.res.p;S.best=Math.max(S.best||0,S.res.p);S.hand=[];S.streak=S.res.d?0:S.streak+1;if(!S.res.d&&!S.res.lost)S.ons=(S.ons||0)+1;
+  if(0)S.gone=destroy(S,cards(S).findLast(id=>minor(S,id)&&S.deck.includes(id)));
+  if(S.flipped){S.all[S.flipped].w*=-1;S.flipped=0}
+  const end=S.cl===per(S)-1,Q=LEVELS[S.lv].quota,won=end&&S.pts>=Q[S.nt];
+  // res.pay is what the client paid: res.base for closeness, res.purse by the Purse (res.fired is the two together), res.knight by the Knight of Pentacles, the rest by the Lucky Penny. res.night is what the night paid on top.
+  S.res.purse=S.res.near&&owns(S,'purse')?PAY.purse:0;S.res.fired=S.res.base+S.res.purse;S.res.pay=S.res.fired+(S.res.near&&owns(S,'penny')?laidOf(S,3):0)+(S.res.knight=S.res.lost?0:S.coined||0);S.res.night=won?PAY.night:0;S.lire=(S.lire||0)+S.res.pay+S.res.night;
+  if(S.res.d>1&&owns(S,'skull')){S.tr=S.tr.filter(k=>k!=='skull');S.broke='skull'}
+  S.ph=!end?'after':!won?'lost':S.nt===Q.length-1?'won':'after';};
+// The deck you start with: 2 to 5 on each side, numbered cards only.
+export const START=[[0,2],[1,3],[0,4],[1,5],[3,-2],[2,-3],[3,-4],[2,-5]];
+const start=()=>START.map(([s,w])=>({s,w}));
+export const fresh=(lv=0)=>{const S={v:9,grown:{},more:{},run:{},ash:[],calm:0,lire:0,tr:[],peek:[],flipped:0,redrawn:0,left:0,broke:0,shop:0,mv:0,cut:0,lv,streak:0,all:{},deck:[],draw:[],hand:[],sp:[],slots:Array(SLOTS).fill(0),sel:0,killed:0,nid:1,b:0,goal:0,pot:0,path:[0],nt:0,cl:-1,pts:0,ph:'gain',open:[],own:[],got:[]};
+  for(const c of start()){const id=S.nid++;S.all[id]={id,...c};S.deck.push(id)}S.offer=offer(S);return S};
+// What acts the moment c is laid, before it is: [a position or a slot, which one, a few words]. For the table to show.
+const acts=(S,c,under)=>{const i=S.sp.length-(under?1:0),o=[],n=run(S,c);if(n>1)o.push(['spot',i,`Streak of ${n}`]);if(c.e)o.push(['spot',i,C[c.e].d]);
+  if(!under&&i===spots(S)-2){const j=S.slots.findIndex(id=>id&&is(S.all[id],'fool')),q=is(c,'fool')?i:S.sp.findIndex(id=>is(S.all[id],'fool'));if(q>=0)o.push(['spot',q,'One card left']);else if(has(S,'fool'))o.push(['slot',j,'One card left'])}return o};
+const next=S=>{S.cl=0;S.nt++;S.pts=0;seat(S)};
+// What a minor card does as it is laid, or turned over beneath a Major.
+const play=(S,id)=>{const c=S.all[id],f=S.b;
+  if(c.w){const g=heft(S,c),r=run(S,c);S.b=rest(S,f+g);S.mv=S.lay=g;const own=trip(S,f,g);const q=match(S,c);S.pay={own,...q,chain:own*(q.ids.length+q.fork),suit:own*q.suits.length};S.tail=own;S.pot+=own*q.x;(S.worth||={})[id]=own;(S.x||={})[id]=q.x;(S.at||={})[id]=S.b;S.long=Math.max(S.long||0,r)}
+  else S.pay=0};
+export const act={
+  // Takes card k on offer, or none for -1. slot: the frame to hang it in, left out for the deck.
+  gain(S,k,slot){if(S.ph!=='gain')return;if(S.offer[k])gainTo(S,S.offer[k],slot);if(S.cl>=PER-1&&S.cl===per(S)-1)next(S);else{S.cl++;seat(S)}},
+  // Buys what is in place i: kind 'tr' for a trinket, 'cards' for a card, which will be in your next hand, or hangs in frame slot if you give one.
+  buy(S,kind,i,slot){if(!canBuy(S,kind,i))return;const x=S.shop[kind][i];S.shop[kind][i]=0;if(kind==='tr'){S.tr.push(x);S.lire-=TR[x].cost}else{S.lire-=x.cost;gainTo(S,x.c,slot)}},
+  sell(S,k){if(S.ph!=='shop'||!owns(S,k))return;S.tr=S.tr.filter(q=>q!==k);S.lire+=sellFor(k)},
+  cross(S,a,b){if(!a||!b||!canCross(S,a,b))return;S.lire-=crossCost(S);S.shop.crossed=(S.shop.crossed||0)+1;const k=S.slots.indexOf(b);if(k>=0)S.slots[k]=0;S.deck=S.deck.filter(i=>i!==b);S.draw=S.draw.filter(i=>i!==b);S.all[a]={...S.all[a],s:S.all[b].s,y:{...S.all[b]}};return a},
+  cut(S,id){if(!canCut(S,id))return;const k=S.slots.indexOf(id);if(k>=0)S.slots[k]=0;S.lire-=S.shop.cut;S.shop.cut=0;S.deck=S.deck.filter(i=>i!==id);S.draw=S.draw.filter(i=>i!==id);S.killed++},
+  // New trinkets and cards. The next one costs one more.
+  roll(S){if(S.ph!=='shop'||S.lire<S.shop.roll)return;S.lire-=S.shop.roll;S.shop={...stock(S),cut:S.shop.cut,roll:S.shop.roll+1}},
+  leave(S){if(S.ph==='shop'){S.shop=0;next(S)}},
+  flip(S,id){if(!canFlip(S,id))return;S.all[id].w*=-1;S.flipped=id},
+  redraw(S){if(!canRedraw(S))return;const h=S.hand,n=Math.max(1,h.filter(id=>minor(S,id)&&!S.down?.[id]).length),ball=S.peek.length;S.redrawn=1;S.down={};S.sel=0;S.hand=[];S.draw=[...S.peek,...S.draw.filter(id=>!h.includes(id)&&!S.peek.includes(id)&&!cards(S).includes(id)&&!S.slots.includes(id))];S.peek=[];
+    for(let g=0;g<9&&S.hand.filter(id=>minor(S,id)).length<n;g++)pull(S,0,Math.min(2,6-n));if(ball)look(S)},
+  // Ends the reading now. S.left is how many cards were not laid.
+  stop(S){if(!canStop(S))return;S.left=spots(S)-S.sp.length;finish(S)},
+  // With dry, a Major crosses no card: for a look ahead that must not give the card away.
+  // Lays a card in the reading. A Major goes to the first empty frame instead, unless read is true. With read, a hung card can be laid too: it leaves its frame empty and takes the place of a card from the hand.
+  lay(S,id,read,dry){const k=S.hand.indexOf(id),j=read&&id?S.slots.indexOf(id):-1;if(S.ph!=='play'||k<0&&j<0)return;const c=S.all[id];if(read&&!canLay(S,id))return;
+    if(c.m&&!read){const e=S.slots.indexOf(0);if(e<0)return;S.slots[e]=id;S.hand.splice(k,1);S.sel=0;hung(S,id);return}
+    if(k>=0)S.hand.splice(k,1);else S.slots[j]=0;const pot=S.pot;S.boost=[];S.worth={...S.worth};S.x={...S.x};S.at={...S.at};S.did=acts(S,c);
+    if(!c.m){play(S,id);S.sp.push(id);reach(S)}else{S.sp.push(id);reach(S);
+      const k=dry?0:turnUp(S);if(k){S.did.push(...acts(S,S.all[k],1));play(S,k);(S.under||={})[id]=k;if(S.all[k].w)(S.way||={})[k]=Math.sign(S.lay)}}
+    S.path.push(S.b);S.got.push(S.pot-pot);ruleOf(S).laid?.(S,v=>rest(S,v));
+    if(S.sp.length>=spots(S))finish(S);else deal(S)},
+  // Hangs a card from the hand in slot k. A card that hangs there comes into the hand.
+  hang(S,id,k){if(!canHang(S,id,k))return;const d=back(S,id,k)&&S.down[id];S.hand=S.hand.filter(i=>i!==id);if(S.slots[k])drop(S,k);S.slots[k]=id;if(d)delete S.down[id];else S.hungAny=1;hung(S,id)},
+  // Takes the hung card id down into the hand. It leaves with the hand unless it is laid or hung again.
+  take(S,id){if(!canTake(S,id))return;drop(S,S.slots.indexOf(id));S.sel=0;reach(S)},
+  swap(S,k){if(S.sel)act.hang(S,S.sel,k)},
+  // Two hung cards trade places. A client's rule can depend on the place.
+  move(S,a,b){if(S.ph==='play'){[S.slots[a],S.slots[b]]=[S.slots[b],S.slots[a]];reach(S);if(S.sp.length>=spots(S))finish(S)}},
+  on(S){if(S.ph==='after'){if(S.cl===per(S)-1)open(S);else{S.offer=offer(S);S.ph='gain'}}}};
+// The steps of the scales a card still waits for, by Major: the dial lights those pips until the needle gets there. SOON is what a Major would move or add, shown only before it is played.
+const PIPS={tower:S=>S.path.some(v=>Math.abs(v)>=12)?[]:[12,-12],chariot:S=>{const g=Math.sign(S.path.findLast(v=>v)||0);return g?[-g]:[]}};
+const SOON={emperor:S=>[12*Math.sign(S.aim||S.goal)]};
+// c is a card looked at but not in play yet. Each is {v: step, id: whose, bad: 1 where it does harm, ahead: 1 for a card not in play}.
+export const pips=(S,c)=>{const on=S.ph==='play',q=ruleOf(S),o=[],put=(l,x)=>{for(const v of l){const h=o.find(p=>p.v===v);if(!h)o.push({v,...x});else if(x.ahead)h.ahead2=1}};
+  if(on){for(const id of[...up(S),...S.sp])if(id)put(PIPS[S.all[id].m]?.(S)||[],{id});put(q.pip?.(S)||[],{bad:q.bad})}
+  if(c?.m&&!(on&&works(S,c.m)))put(PIPS[c.m]?.(on?S:{...S,path:[0]})||on&&SOON[c.m]?.(S)||[],{id:c.id,ahead:1});return o};
+export {clamp};
+
+// What the crossed Majors use of this file. copy: a card like id joins the deck. back: the last destroyed card returns.
+use({raise,cards,inPlay,light,dark,kinds,most,laidOf,crossers,off,reached,destroy,
+inDeck:(S,s)=>S.deck.filter(i=>S.all[i].s===s).length,
+copy:(S,id)=>{const n=S.nid;S.nid=n+1;const c={...S.all[id],id:n};if(id===S.flipped)c.w*=-1;S.all={...S.all,[n]:c};S.deck=[...S.deck,n];S.draw=[...S.draw||[],n]},
+back:S=>{const l=(S.ash||[]).filter(i=>S.all[i]);if(!l.length)return 0;const id=l.at(-1);S.ash=l.slice(0,-1);S.deck=[...S.deck,id];S.run={...S.run,back:(S.run?.back||0)+1};return id}});
