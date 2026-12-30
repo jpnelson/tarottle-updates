@@ -1,0 +1,15 @@
+// Game events. Parts such as sound and effects listen here and never touch the rules.
+const ears={};
+export const on=(name,fn)=>{(ears[name]??=[]).push(fn)};
+export const emit=(name,data={})=>{for(const k of[name,'*'])for(const fn of ears[k]||[])try{fn(data,name)}catch(e){console.warn(name,e)}};
+// Shapes packed as text by tarottle/shrink/shapes.py: each corner is the difference to where its neighbours say it should be.
+// unpack(text, triangles, corners, kinds): kinds has a letter for each number of a corner, p for a place, m for anything that lies between its neighbours' values.
+// It returns {ix, at}: the triangles, and the numbers of all corners one after another.
+const A='#$%&()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_abcdefghijklmnopqrstuvwxyz{|}',B=88,D=new Uint8Array(128);for(let i=0;i<B;i++)D[A.charCodeAt(i)]=i;
+export const unpack=(s,tris,n,kinds)=>{let j=0;const next=()=>{let x=D[s.charCodeAt(j++)];if(x>=70)x=1810+((x-70)*B+D[s.charCodeAt(j++)])*B+D[s.charCodeAt(j++)];else if(x>=50)x=50+(x-50)*B+D[s.charCodeAt(j++)];return x&1?-(x+1)/2:x/2};
+  const K=kinds.length,ix=new Uint16Array(tris*3),at=new Int32Array(n*K);for(let i=0;i<ix.length;i++)ix[i]=next();for(let k=0;k<K;k++)for(let v=0;v<n;v++)at[v*K+k]=next();
+  let top=0,p0=-1,p1=-1,p2=-1;const after=v=>{if(v)for(let k=0;k<K;k++)at[v*K+k]+=at[(v-1)*K+k]};
+  for(let t=0;t<tris;t++){const i=t*3;for(let c=0;c<3;c++){const v=ix[i+c]=top-ix[i+c];if(v!==top)continue;top++;
+      if(c===2&&p0>=0){const a=ix[i],b=ix[i+1];let d=-1,m=0;for(const q of[p0,p1,p2])if(q!==a&&q!==b){d=q;m++}if(m===1){for(let k=0;k<K;k++){const s=at[a*K+k]+at[b*K+k];at[v*K+k]+=kinds[k]==='p'?s-at[d*K+k]:s>>1}continue}}after(v)}
+    p0=ix[i];p1=ix[i+1];p2=ix[i+2]}
+  while(top<n)after(top++);return{ix,at}};

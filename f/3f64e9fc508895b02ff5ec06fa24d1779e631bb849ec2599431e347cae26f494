@@ -1,0 +1,45 @@
+// The whole room in slim models, for the moment when the camera turns between the table and the shop. The shop stands on the left wall, at a right angle to the table's.
+// Every part wears the resting views' own pictures where those saw it, and a third picture, taken from the middle of the room, where they did not. At rest none of this is drawn.
+import * as T from 'three';import {unpack} from './bus.js';
+const EL=.095,rad=Math.PI/180,mix=(a,b,k)=>a+(b-a)*k,ease=t=>t*t*t*(t*(t*6-15)+10);
+// parts: corners as whole numbers inside a box. rows(p): the picture's view of a point, [x, y, depth]
+const shape=(part,lo,hi,rows)=>{const n=part[0],q=unpack(part[2],part[1],n,'ppp'),p=q.at,ix=Array.from(q.ix),k=lo.map((a,i)=>(hi[i]-a)/32767),P=new Float32Array(n*3);for(let i=0;i<n*3;i++)P[i]=lo[i%3]+p[i]*k[i%3];
+  if(T.RawGeometry){const c=[];for(let i=0;i<n;i++){const q=[P[i*3],P[i*3+1],P[i*3+2]];c.push(...q,...rows(q),q[0],0)}return new T.RawGeometry(c,ix)}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('rest',new T.BufferAttribute(P,3));g.setIndex(ix);return g};
+// seen(q): how the resting view sees a point, or its matrix. mat(place, kind, picture, gain): a material like the room's own
+export const makeRoom3d=({w,S,PL,here,mat,seen,shots})=>{
+  const side=new T.Group(),made={};S.add(side);
+  const build=k=>{if(made[k])return made[k];const m=made[k]={ready:0,on:0,parts:[]};made[k]=m;
+    m.wait=import(`./room/room3d-${k}.js`).then(({default:D})=>{m.D=D;const[my,mr,mt,mh,asp]=D.mid,pic=here(`room3d-${k}.webp`),t=Math.tan(mh*rad);
+      m.a=new T.Group();m.b=new T.Group();m.a.visible=m.b.visible=false;S.add(m.a);side.add(m.b);
+      for(const s of['table','shop']){const o=D.side[s],set=s==='shop'?'shop-'+k:k,sg=s==='shop'?1:-1,c=Math.cos(mt*rad),n=Math.sin(mt*rad)*sg,X=.45/t,Y=asp/t;
+        // both sides share the third picture: the table has its left half, the shop its right
+        const R=[[c*X,0,n*X],[0,Y,0],[n,0,-c]],e=[0,my,D.pv+mr],off=R.map(r=>-(r[0]*e[0]+r[1]*e[1]+r[2]*e[2])),mv=.45*sg,W=[R[0].map((v,i)=>v+R[2][i]*mv),R[1],R[2]],wo=[off[0]+off[2]*mv,off[1],off[2]],
+          rows=q=>W.map((r,i)=>r[0]*q[0]+r[1]*q[1]+r[2]*q[2]+wo[i]),M=T.RawGeometry?null:new T.Matrix4().set(...W[0],wo[0],...W[1],wo[1],0,0,0,0,...W[2],wo[2]);
+        for(const n of['bg','fg','mid'])if(o.parts[n]){const third=n==='mid',g=shape(o.parts[n],o.lo,o.hi,third?rows:shots(set)),x=new T.Mesh(g,mat(set,third?'bg':n,third&&{pic,gain:D.gain,shot:M}));x.frustumCulled=false;x.receiveShadow=false;if(n==='fg')x.renderOrder=1;(s==='shop'?m.b:m.a).add(x)}}
+      m.ready=1});return m};
+  let now=null,x0=0,k0='wide';
+  // the candle flames of the place on show, or of both during a turn: [number, where, size]
+  const size=m=>m.flame||(m===PL.wide?[.62,.52,.66]:[.78,.72]),flames=(i,m)=>{const all=(m,f)=>(m.wicks[i]||[]).map((p,q,l)=>[q,f?f(p):p,size(m)[i],l.length]);if(!now)return all(m);const pv=now.D.pv;return[...all(PL[k0]),...all(PL['shop-'+k0],([x,y,z])=>[z-pv,y,pv-x])].filter(([,[x,,z]])=>{const a=x-eye[0],b=z-eye[1];return a*eye[2]+b*eye[3]>.5*Math.hypot(a,b)})/* only those in view: there are sixteen in all */},eye=[0,0,0,-1];
+  // the lamp swings along with the camera, so that what stands on either side is lit there as it is at rest
+  let lamp=null;const key=(a,pv)=>{const p=w.key.position;lamp??=p.clone();const x=lamp.x,z=lamp.z-pv,c=Math.cos(a),s=Math.sin(a);p.set(x*c+z*s,lamp.y,pv-x*s+z*c);if(!a)lamp=null;const t=w.key.target;if(t){t.position.set(-pv*s,0,pv-pv*c);t.updateMatrixWorld?.()}};
+  // set(cam, t): t runs from 0 to 1 on the way to turn.to. At both ends the camera is left exactly as it was given
+  const depth=on=>{turn.deep.value=+on;for(const m of turn.cards)m.deep=on},turn={side,flames,eye,cards:[],deep:{value:0}/* cards at rest have one depth each; seen from the side they need their real one */,to:'shop',t:0,get on(){return!!now},ready:k=>!!made[k]?.ready,preload:k=>build(k).wait,set(cam,t){turn.t=t;const k=(w.set||k0).replace('shop-','');k0=k;const m=build(k);if(t<=0||t>=1||!m.ready){if(now){if(turn.to==='shop'&&w.wicks){const pv=now.D.pv;w.wicks=w.wicks.map(q=>({...q,x:pv-q.z,z:q.x+pv}))}depth(false);key(0,0);now.a.visible=now.b.visible=false;now=null;side.position.set(0,0,0);side.rotation.y=0;w.set='';cam.fov=20;cam.near=5;cam.updateProjectionMatrix();const d=cam.position.z/Math.cos(EL);cam.position.x=0;cam.lookAt(0,cam.position.y-Math.sin(EL)*d,0)}return false}
+      if(now!==m){now=m;x0=cam.position.x;depth(true);m.a.visible=m.b.visible=true;for(const p of w.plates())p.visible=false;const pv=m.D.pv;side.position.set(-pv,0,pv);side.rotation.y=Math.PI/2}
+      const q=ease(turn.to==='shop'?t:1-t),a=q*Math.PI/2,b=Math.sin(Math.PI*q)**.8,pv=m.D.pv,d0=cam.position.z/Math.cos(EL),cy=cam.position.y-Math.sin(EL)*d0,h0=d0*Math.tan(10*rad),D=mix(d0,h0*1.18/Math.tan(27*rad),b);
+      // the lens opens while the camera walks in to the middle of the room, so what it looks at keeps its size and what is near sweeps past
+      const H=mix(h0,h0*1.18,b),F=2*Math.atan(H/D)/rad,r=D*Math.cos(EL)-pv;cam.fov=F;cam.near=mix(5,.5,Math.min(1,b*2));cam.updateProjectionMatrix();
+      const y=cy+Math.sin(EL)*D;const o=x0*Math.max(0,1-3*t);cam.position.set(r*Math.sin(a)+o*Math.cos(a),y,pv+r*Math.cos(a)-o*Math.sin(a));const lx=r*Math.sin(a)-Math.sin(a)*D*Math.cos(EL),lz=pv+r*Math.cos(a)-Math.cos(a)*D*Math.cos(EL);cam.lookAt(lx,cy,lz);key(a,pv);eye.splice(0,4,cam.position.x,cam.position.z,-Math.sin(a),-Math.cos(a));return true}};
+  return turn};
+
+// The shop stands on the left wall of the same room. Going there turns the camera through the room (room3d.js), and leaving turns it back.
+const LONG=1400;// milliseconds
+export const makeTurn=({stage,still,turn,ready,done})=>{
+  const lid=document.createElement('div');lid.id='lid';lid.hidden=true;stage.append(lid);let t=1,dir=0,last=0,raf=0;
+  const end=()=>{if(!dir)return;cancelAnimationFrame(raf);dir=0;t=1;lid.hidden=true;stage.classList.remove('turning');turn.run=0;done()};
+  const step=ms=>{if(!dir)return;t=Math.min(1,t+ms/LONG);if(t>=1)end()};
+  const tick=now=>{if(!dir)return;step(Math.min(90,now-last));last=now;if(dir)raf=requestAnimationFrame(tick)};
+  // a press or a key ends it, and does nothing else
+  lid.addEventListener('click',e=>{e.stopPropagation();end()});addEventListener('keydown',e=>{if(dir&&!['Shift','Control','Alt','Meta'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();end()}},true);addEventListener('resize',end);
+  // go(1) to the shop on the left, go(-1) back to the table. Call it just before the room changes
+  return{go(d){end();if(still||!ready())return;dir=d;turn.run=1;t=.001;turn.to=d>0?'shop':'room';lid.hidden=false;stage.classList.add('turning');last=performance.now();if(!window.TEST)raf=requestAnimationFrame(tick)},step,end,get t(){return t},get on(){return!!dir}}};

@@ -1,0 +1,201 @@
+// Tarottle sound. Every sound is a recording in sfx/; this file decides when and how each one plays.
+// As a game part: list './sound/sound.js' in parts.js. On its own: const s = createSound(); s.start(); s.hear('card.land', {}).
+// Sounds that Arsenal has not delivered yet (trigger, candle, candle-out, card-flip) stay silent; ../sound-source/arsenal.py puts deliveries in.
+// To swap a sound, replace its mp3 and keep the name. More takes of one sound: raise its count in TAKES.
+const TAKES={'card-land':5,'card-deal':5,'card-hover':3,'card-lay':3,'weight-light':3,'weight-dark':3,creak:3};
+const MAJORS=['fool','magician','priestess','empress','emperor','hierophant','lovers','chariot','strength','hermit','wheel','justice','hanged','death','temperance','devil','tower','star','moon','sun','judgement','world'];
+const ONE=['ui','begin','tick','settle','chain','cross-light','cross-dark','glint','dead-on','near-miss','two-off','far-off','tension','frame-hang','frame-lift','card-pick','count','court-wands','court-cups','court-swords','court-coins','bits','total-none','total-small','total-good','total-great','shuffle','fan','card-burn','quota-full','client-in','client-out','night-start','night-won','game-lost','game-won','room'];
+const FILES=[...Object.entries(TAKES).flatMap(([k,n])=>Array.from({length:n},(_,i)=>`${k}-${i+1}`)),...ONE,...Array.from({length:10},(_,i)=>`score-${i+1}`),...MAJORS.map(k=>'major-'+k)];
+const BITS={wood:[[0,0.27],[0.39,0.292],[0.803,0.276]],coin:[[1.199,0.333],[1.652,0.378],[2.15,0.373],[2.643,0.375],[3.138,0.36],[3.618,0.38],[4.119,0.322],[4.561,0.34]],heap:[[5.02,0.653],[5.794,0.679],[6.593,0.615],[7.328,0.701]],take:[[8.149,0.402],[8.671,0.414]],scoop:[[9.205,1.237]],slash:[[10.562,0.465]],met:[[11.147,1.656]],broke:[[12.923,1.813]],unveil:[[14.856,1.795]],slide:[[16.771,0.7]],scrape:[[17.59,0.408],[18.119,0.383],[18.622,0.406],[19.147,0.395],[19.662,0.401]],turn:[[20.183,1.339]],star:[[21.642,0.386]],twice:[[22.149,0.592]],round:[[22.86,1.234]],place:[[24.214,0.589]],rule:[[24.923,0.414]],nudge:[[25.457,0.234],[25.811,0.216]],tide:[[26.147,0.545],[26.812,0.491]],strike:[[27.424,0.954],[28.498,0.889]]};// the takes inside bits.mp3, as [start, length]: one file, because the page may hold only 256
+const SUIT={w:'court-wands',c:'court-cups',s:'court-swords',p:'court-coins'};// second letter of a court card's key
+const STEMS=['base','light','dark'],LOOP=48*3*60/84;// seconds; the files run 0.4 s past the loop so that mp3 padding leaves no gap
+const LOOPS={tension:6,room:24};
+// What the title and the first moments of a reading need. The rest comes once a client sits, the music after it, and a Major's own tune when the Major turns up.
+const FIRST=['ui','begin','night-start','client-in','shuffle','tick','settle','card-pick','frame-hang',...['card-deal','card-lay','card-land','card-hover','weight-light','weight-dark'].flatMap(k=>Array.from({length:TAKES[k]},(_,i)=>`${k}-${i+1}`))];
+// Unpacked sound takes 4 bytes a sample. On a phone the music, which has next to nothing above 11 kHz, unpacks at 24 kHz, and effects at 32. bits keeps its rate for the ring of the coins.
+const RATE=Math.min(screen.width,screen.height)<700?k=>STEMS.includes(k)?24000:k==='bits'?44100:32000:()=>0;
+const lim=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+export function createSound({base=new URL('./',import.meta.url),volume={}}={}){
+  const vol={master:.9,sfx:1,music:.55,room:.8,...volume},buf={},loading={};
+  let ac,bus,muted=false,started=false,failed=[];
+  // ---- Loading. Decoding works before the first click; only playing has to wait for it.
+  const boot=()=>{if(ac)return ac;
+    ac=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+    const g=(v,to)=>{const n=ac.createGain();n.gain.value=v;n.connect(to);return n};
+    const cap=ac.createDynamicsCompressor();cap.threshold.value=-8;cap.knee.value=6;cap.ratio.value=12;cap.attack.value=.002;cap.release.value=.18;cap.connect(ac.destination);
+    const master=g(vol.master,cap),sfx=g(vol.sfx,master),room=g(0,master),music=g(vol.music,master),duck=g(1,music),veil=ac.createBiquadFilter();
+    veil.type='lowpass';veil.frequency.value=16000;veil.Q.value=.3;veil.connect(duck);
+    bus={out:cap,master,sfx,room,music,duck,veil,stem:{}};
+    for(const[k,p]of[['base',0],['light',.35],['dark',-.35]]){const n=ac.createGain();n.gain.value=k==='base'?1:0;let to=veil;if(p&&ac.createStereoPanner){to=ac.createStereoPanner();to.pan.value=p;to.connect(veil)}n.connect(to);bus.stem[k]=n}
+    return ac};
+  const get=(name,file)=>loading[name]??=fetch(new URL(file,base)).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}).then(b=>new Promise((y,n)=>{const r=RATE(name);(r?new OfflineAudioContext(1,1,r):boot()).decodeAudioData(b,y,n)})).then(b=>{
+      const d=b.getChannelData(0);let i=0;if(!LOOPS[name]&&!STEMS.includes(name)){while(i<d.length&&Math.abs(d[i])<.004)i++;i=Math.max(0,i-60)}// skip mp3 padding so hits are on time
+      return buf[name]={b,at:i/b.sampleRate}}).catch(e=>{failed.push(name);console.warn('Sound missing:',name,e.message)});
+  // calm(): nothing has moved for a moment, so unpacking disturbs nothing. It never waits longer than 4 seconds
+  let quietAt=0;const stir=()=>{quietAt=performance.now()+600},calm=async()=>{for(let i=0;i<40&&performance.now()<quietAt;i++)await new Promise(r=>setTimeout(r,100))};
+  const want=n=>{if(FILES.includes(n)&&!loading[n])get(n,`sfx/${n}.mp3`)};// at once
+  const load=async(q=FIRST,at=6,slow)=>{q=[...q];await Promise.all(Array.from({length:at},async()=>{while(q.length){const n=q.shift();if(loading[n])continue;if(slow)await calm();await get(n,`sfx/${n}.mp3`)}}))};
+  const rest=()=>load(FILES.filter(n=>!n.startsWith('major-')),2,1);
+  let music;const loadMusic=()=>music??=(async()=>{for(const n of STEMS){await calm();await get(n,`music-${n}.mp3`)}})();
+  // ---- Playing one sound
+  const last={},lately={},live=new Set();
+  const pick=k=>{const n=TAKES[k];if(!n)return k;let i;do i=1+(Math.random()*n|0);while(n>1&&i===last[k]);last[k]=i;return`${k}-${i}`};
+  // gain, rate and pan as given; wait delays the start; vary spreads pitch and level a little; gap drops repeats closer than that many seconds
+  const play=(key,{gain=1,rate=1,pan=0,wait=0,vary=0,gap=.02,cut,as=key}={})=>{if(!started||muted||!ac||ac.state!=='running')return null;const now=ac.currentTime;
+    if(now+wait-(lately[as]??-9)<gap||live.size>40)return null;const n=pick(key),f=buf[n];if(!f){want(n);return null}lately[as]=now+wait;
+    const s=ac.createBufferSource(),g=ac.createGain();s.buffer=f.b;s.playbackRate.value=rate*(1+(Math.random()*2-1)*vary);g.gain.value=gain*(1+(Math.random()*2-1)*vary*2);s.connect(g);
+    if(pan&&ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=lim(pan,-1,1);g.connect(p);p.connect(bus.sfx)}else g.connect(bus.sfx);
+    cut?s.start(now+wait,f.at+cut[0],cut[1]):s.start(now+wait,f.at);const v={s,g,at:now+wait,stop(t=.2,after=0){const n=ac.currentTime+after;if(v.end<=n+t)return;v.end=n+t;try{if(v.at>=n)return s.stop();g.gain.cancelScheduledValues(0);g.gain.setValueAtTime(g.gain.value,n);g.gain.linearRampToValueAtTime(0,n+t);s.stop(n+t+.02)}catch{}}};live.add(v);s.onended=()=>live.delete(v);return v};
+  // Coins. No take comes back within three coins. The closer together they land the softer each one is, at most four ring at once, and two
+  // that land within 35 ms are one sound. pile: how many already lie there. i: its place in the run, each a little higher. last: the run ends here
+  const coins=[],took=[];let heapAt=-9;
+  const slice=(k,o)=>{const L=BITS[k];let i;do i=Math.random()*L.length|0;while(took.slice(0,Math.min(3,L.length-1)).includes(k+i));took.unshift(k+i);took.length=Math.min(took.length,8);return play('bits',{gap:.01,as:k,...o,cut:L[i]})};
+  const coin=({wait=0,pan=0,pile=5,i=0,last=false,gain=1}={})=>{if(!ac)return null;const w=ac.currentTime+wait;for(let k=coins.length;k--;)if(coins[k].at<w-.8)coins.splice(k,1);
+    const near=coins.filter(c=>Math.abs(c.at-w)<.3).length;if(coins.some(c=>Math.abs(c.at-w)<.035))return null;
+    const big=pile>=10&&(last||w-heapAt>.45),k=big?'heap':pile<1||pile<3&&i%2?'wood':'coin',v=slice(k,{wait,pan,vary:.025,gap:-9,rate:1+Math.min(.14,.014*i),gain:gain*(big?1:.9)/Math.sqrt(1+.8*near)});
+    if(!v)return null;if(big)heapAt=w;coins.push(v);if(coins.length>4)coins.shift().stop(.07,wait);return v};
+  const bit=(k,o)=>['bits',{cut:BITS[k][0],as:k,gap:.2,...o}];
+  const bounce=pan=>{if(ac&&!coins.some(c=>Math.abs(c.at-ac.currentTime)<.05))slice('coin',{pan,vary:.04,gap:-9,rate:1.2,gain:.16})};
+  const spend=(n=1,o)=>slice(n>4?'scoop':'take',{vary:.03,gain:lim(.65+.06*n,.7,1),gap:.12,as:'spend',...o});
+  // Flourishes: everything with a tune or a long ring. Only one sounds at a time. A new one fades out the one before it, and has to give way
+  // while a more important one (higher rank) is younger than its hold. One flourish can be several sounds: list them as [name, options].
+  let lead=null;
+  const age=()=>lead?ac.currentTime-lead.at:99;
+  const quiet=(t=.5,after=0)=>{if(!lead)return;lead.hold=0;for(const v of lead.v)v.stop(t,after)};// ends the flourish that sounds now
+  const flourish=(rank,parts,{wait=0,fade=.3,hold=.8}={})=>{if(!started||muted||!ac)return false;if(typeof parts==='string')parts=[[parts]];
+    if(lead&&lead.rank>rank&&age()<lead.hold)return false;
+    const v=parts.map(([k,o={}])=>play(k,{...o,wait:wait+(o.wait||0)})).filter(Boolean);if(!v.length)return false;
+    quiet(fade,Math.max(0,wait-fade*.6));lead={rank,v,hold,at:ac.currentTime+wait};return true};
+  const to=(param,v,t)=>{if(!ac)return;const n=ac.currentTime;param.cancelScheduledValues(n);param.setTargetAtTime(v,n,Math.max(.005,t/3))};
+  // ---- Music: three parts in step. The base always plays; light and dark come up with the scales.
+  let playing=false,back=0,hush=1,side={light:0,dark:0};
+  const loop=(name,out,len)=>{const f=buf[name];if(!f)return null;const s=ac.createBufferSource();s.buffer=f.b;s.loop=true;s.loopStart=.1;s.loopEnd=.1+len;s.connect(out);return s};
+  const startMusic=async()=>{await Promise.race([rest(),new Promise(r=>setTimeout(r,20000))]);await loadMusic();if(playing||!started)return;playing=true;const t=ac.currentTime+.08;for(const k of STEMS)loop(k,bus.stem[k],LOOP)?.start(t,.1);bus.duck.gain.value=0;settleMusic(2.5)};
+  const settleMusic=(t=1)=>{clearTimeout(back);back=0;if(bus)to(bus.duck.gain,hush,t)};
+  const duck=(v,hold,rel=1.2)=>{if(!bus)return;clearTimeout(back);to(bus.duck.gain,v*hush,.12);back=setTimeout(()=>settleMusic(rel),hold*1000)};
+  const lean=b=>{if(!playing)return;const s=lim(b/9,-1,1),l=.1+.9*Math.max(0,s),d=.1+.9*Math.max(0,-s);
+    if(Math.abs(l-side.light)>.02){side.light=l;to(bus.stem.light.gain,l,1.8)}if(Math.abs(d-side.dark)>.02){side.dark=d;to(bus.stem.dark.gain,d,1.8)}};
+  // ---- Tension under the last card
+  let tense=null;const tension=on=>{if(!started||!!on===!!tense)return;if(on){if(muted||!buf.tension)return;const g=ac.createGain();g.gain.value=0;g.connect(bus.sfx);const s=loop('tension',g,LOOPS.tension);s.start(0,.1);to(g.gain,1,2.2);tense={s,g};to(bus.veil.frequency,900,1.2)}
+    else{const{s,g}=tense;tense=null;to(g.gain,0,.18);s.stop(ac.currentTime+.6);to(bus.veil.frequency,16000,1.6)}};
+  // ---- Game events
+  let run={c:0,i:-1},firing=0,suit=[],nightAt=-9,scoring=false,sig=0,peak=0,heard={},whole=0;
+  const t=()=>ac?ac.currentTime:0;
+  const sign=(key,gain=1,wait=0)=>flourish(1,[['major-'+key,{gain,gap:.05}]],{wait,fade:.35});
+  const E={
+    'game.start':()=>{start();flourish(3,'begin')},
+    'ui.click':()=>play('ui',{vary:.04}),
+    'ui.back':()=>play('ui',{rate:.9}),
+    'ui.hover':()=>play('card-hover',{vary:.08,gap:.05}),
+    'ui.select':()=>play('card-pick',{gain:.8}),
+    'night.start':()=>{hush=1;settleMusic(3);nightAt=t();flourish(3,'night-start',{fade:.8,hold:1.5});play('shuffle',{wait:.7,gain:.8})},
+    'client.in':()=>{firing=0;tension(0);suit=[];scoring=false;if(t()-nightAt>1)quiet(.8);play('client-in',{wait:t()-nightAt<1?1.7:.15})},
+    'client.out':()=>play('client-out',{gap:.5}),
+    'card.deal':d=>play(d.kind==='offer'&&TAKES['card-flip']?'card-flip':'card-deal',{wait:(d.n||0)*.07,pan:d.kind==='offer'?-.4+.4*(d.n||0):-.35+.2*(d.n||0),vary:.06,gap:.03}),
+    'card.lay':()=>play('card-lay',{vary:.05}),
+    'card.land':d=>play('card-land',{pan:((d.i??2)-2)*.16,vary:.05,gain:d.last?1.15:1}),
+    // a court card acts: the sound of its suit, and a note that rises from Page to King. It is heard again, softer, when that card scores.
+    'court.act':d=>{const k=suit[d.i??0]=SUIT[d.key?.[1]]||'court-wands',p=((d.i??2)-2)*.16;flourish(1,[[k,{pan:p,vary:.02}],['score-'+(3+(d.rank||0)*2),{gain:.5,wait:.12,pan:p}]]);duck(.5,.9)},
+    'card.burn':()=>{play('card-burn');duck(.4,1.6)},
+    // bigger numbers are bigger weights: deeper and louder
+    'weight.land':d=>{const w=Math.abs(d.w||3),lit=(d.w||0)>0;play(lit?'weight-light':'weight-dark',{rate:1.16-w*.045,gain:.62+w*.065,pan:lit?.3:-.3,vary:.02});if(w>4)duck(.6,.3,.8)},
+    'scales.move':d=>{const by=Math.abs(d.to-d.from);if(by>2)play('chain',{gain:lim(by/7,.3,1.1),wait:.1,vary:.08})},
+    'needle.tick':d=>{const s=d.speed??.5,off=Math.abs((d.v??0)-(d.goal??goal()));play('tick',{rate:1+.5*lim(1-off/8,0,1),gain:.45+.55*s,vary:.03,gap:.028})},// ticks rise as the needle nears the target
+    'needle.cross':d=>age()>.9&&play(d.to>0||d.to==='light'?'cross-light':'cross-dark',{gain:.8,pan:d.to>0||d.to==='light'?.25:-.25,gap:.35}),
+    'scales.settle':d=>{if(!d.last){play('settle',{vary:.04});if(!d.off&&age()>.9)play('glint',{gain:.7});return}
+      tension(0);if(d.off===0){flourish(2,'dead-on',{hold:1.2});duck(.12,2.6,2)}else if(d.off===1){flourish(2,'near-miss');duck(.35,1.4)}else if(d.off===2){flourish(2,'two-off');duck(.5,1)}else{flourish(2,'far-off');duck(.35,1.3)}},
+    tension:d=>tension(d.on),
+    'major.hang':d=>{const k=d.c?.m||d.key,p=((d.slot??1)-1)*.3;if(d.swap)play('frame-lift',{pan:p});play('frame-hang',{pan:p,wait:d.swap?.18:.02});if(k)sign(k,.6,.24);duck(.55,1.2)},
+    'major.lay':d=>{suit[d.i??0]=null;sign(d.key,.6,.05);duck(.55,1.2)},// laid in the reading, not hung
+    'frame.lift':d=>play('frame-lift',{pan:((d.slot??1)-1)*.3}),// taken down to be laid
+    'frame.knock':d=>play('frame-hang',{gain:.35,rate:1.15,pan:((d.slot??1)-1)*.3,vary:.06,gap:.12}),
+    'score.start':()=>{firing=0;tension(0);scoring=true;quiet(1.1,.3);duck(.45,1.2)},// the landing makes room for the count
+    // while a Major's tune or a court card's sound is young, the count goes on in plain weights, without notes
+    'score.step':d=>{if(tune())play('count',{gain:.8});else play('score-'+lim(d.n||1,1,10),{gain:d.slot==null&&d.spot==null?1:.7});if(d.spot!=null&&suit[d.spot])flourish(1,[[suit[d.spot],{gain:.6}]]);duck(.45,1.4)},
+    'major.trigger':d=>{quiet(.35);lead=null;sign(d.key,1);play('trigger',{gain:.6,rate:1+.12*(d.slot||0)});duck(.35,1.5)},
+    // one card pays: a small weight and a note, for balance an octave higher and thinner. Rates here are whole octaves, so the notes stay in the key of the music.
+    // A streak pays once for each step, but only the first step is heard: what a chain does is shown, not sounded
+    'score.hit':d=>{const n=d.n||1,p=((d.i??2)-2)*.16,near=d.kind==='balance';if(n===1)run={c:0,i:-1};if(d.i===run.i)return;run.i=d.i;run.c++;
+      const k=run.c>10?8+(run.c-8)%3:run.c;play('count',{gain:.5,rate:.95+.04*Math.min(n,10),pan:p,vary:.02});if(!tune())play('score-'+k,{gain:near?.34:.45,rate:near?2:1,pan:p})},
+    'score.count':d=>play('count',{rate:.85+.75*lim(d.t||0,0,1),gain:.55+.35*(d.t||0),gap:.045}),
+    // The end of a reading. The total comes first; a goal reached, a night won or the end of the game takes over from it
+    'score.total':d=>{const q=d.quota||75,part=d.p/q,k=!d.p?'total-none':part>=.5||d.dead&&part>=.34?'total-great':part>=.2||d.dead?'total-good':'total-small';scoring=false;flourish(3,k,{hold:1.2});if(k==='total-good'||k==='total-great')play('candle',{wait:.12});duck(k==='total-none'?.4:.25,k==='total-great'?2.4:1.3)},
+    'quota.full':()=>{if(ending())return;flourish(4,[['quota-full',{gain:.9}]],{fade:.45,hold:1.5});duck(.3,1.8)},// the last client of a night: the end of the night says it
+    'night.won':()=>{const w=after(1.7);flourish(5,'night-won',{wait:w,fade:.6,hold:4});duck(.08,w+3.7,2.5)},
+    'game.won':()=>{const w=after(1.7);flourish(6,'game-won',{wait:w,fade:.6,hold:8});duck(0,w+8.6,3)},
+    'game.lost':()=>{const w=after(1.2);flourish(6,'game-lost',{wait:w,fade:.6,hold:6});hush=.3;duck(0,w+6.2,4)},
+    'offer.open':()=>{tension(0);quiet(.8);play('fan',{gain:.9})},
+    'offer.take':d=>{if(d.c?.m)sign(d.c.m,.75,.05);else play(d.c?'card-pick':'ui')},
+    // the shop and the trinkets
+    'shop.open':()=>{tension(0);quiet(.8);play('client-in');play('fan',{wait:.25,gain:.8})},
+    'shop.buy':d=>{if(!flying())spend(4);if(d.c){if(d.c.m)sign(d.c.m,.6,.15);else play('card-pick',{wait:.12})}else flourish(1,[['glint',{gain:.8}]],{wait:.16})},
+    'shop.sell':d=>{if(!flying())E['lire.pay']({n:2})},
+    'shop.roll':d=>{if(!flying())spend(1);play('shuffle',{wait:.08})},
+    'shop.cut':d=>{if(!flying())spend(3);play('card-burn');duck(.4,1.6)},
+    // The pile of coins on the table. Its part sets ctx.coins=true and sends coin.land and coin.go for each coin; then lire.pay and the shop say nothing
+    // of money themselves. Without the coins, or with reduced motion, when they don't fly, they do. hard<.5 is a coin's second small bounce.
+    'coin.land':d=>{const n=d.n||0,of=d.of||1,pan=lim((d.x||0)*.08,-.5,.5);if((d.hard??1)<.5)return bounce(pan);coin({i:n,last:of>2&&n===of-1,pan,pile:Math.max(0,money()-of+n)})},
+    'coin.slide':d=>{if(!still())slice('scrape',{pan:lim((d.x||0)*.08,-.5,.5),vary:.04,gap:.04,gain:1/Math.sqrt(1+.5*Math.min(3,d.n||0))})},// metal along the wood; under a whole payment each one is softer
+    'coin.go':d=>{if(!d.n)spend(d.of)},// one sound for the whole handful
+    'lire.pay':d=>{if(flying())return;const n=Math.min(8,d.n||1);for(let i=0;i<n;i++)coin({wait:.1+i*.13,i,last:n>2&&i===n-1})},
+    // what an effect does on the table
+    'effect.copy':d=>{sign('empress',.7);if(!still()){const pan=((d.i??2)-2)*.16;play('card-lay',{wait:.26,pan});play('card-deal',{wait:.86,pan,gain:1.2})}duck(.5,1.2)},
+    'effect.copied':()=>{play('card-land',{gain:.8,vary:.05});if(!tune())play('count',{gain:.6,wait:.03})},
+    'effect.slash':()=>{slice('slash',{vary:.03});duck(.5,.6)},
+    // three that tell the player whether it pays: they have notes, so they take over from a card's tune
+    'effect.met':()=>{flourish(2,[bit('met')],{fade:.25});duck(.4,1)},
+    'effect.broke':()=>{flourish(2,[bit('broke',{gain:.75})],{fade:.2});duck(.3,1.2)},
+    'effect.unveil':()=>{flourish(2,[bit('unveil')],{fade:.35});duck(.45,1.2)},
+    // the rest have none, so that they can sound under one
+    'effect.target':d=>slice('slide',{rate:d.second?1.15:1,wait:d.second?.12:0,pan:lim((d.to||0)*.04,-.4,.4)}),
+    'effect.place':d=>slice('place',{pan:((d.i??5)-2)*.16}),
+    'effect.turn':d=>slice('turn',{pan:((d.i??2)-2)*.16}),
+    'effect.star':d=>slice('star',{pan:((d.i??2)-2)*.16}),
+    'effect.twice':d=>slice('twice',{pan:((d.i??2)-2)*.16}),
+    'effect.round':d=>slice('round',{pan:.2*(d.way||0)}),
+    'effect.rule':()=>slice('rule',{wait:.1}),
+    // three cards of one suit: only the coin or the card that it pays is heard
+    'suit.pay':d=>{const w=still()?.05:.35;if(d.kind==='lire')coin({wait:w});else if(d.kind==='burn')play('card-deal',{wait:still()?0:.12})},
+    'suit.burn':d=>{if(d.slot==null&&d.spot==null&&!still())play('card-lay',{wait:.45})},
+    // The frames fire one after another: one quiet strike as the first goes off, and nothing more until the count. What the cards do meanwhile is only shown
+    'fire.start':()=>{firing=1},
+    'fire.hit':d=>{if(firing!==1)return;firing=2;slice('strike',{gain:.4,pan:((d.slot??1)-1)*.3})},
+    'fire.done':()=>{firing=0},
+    'effect.trinket':()=>slice('nudge',{gain:.6,vary:.05,gap:.25}),
+    'effect.tide':()=>slice('tide',{gain:.7,vary:.06,gap:.25}),
+    'trinket.use':()=>{flourish(1,[['glint',{gain:.9}]]);play('card-pick',{wait:.05})},
+    'trinket.trigger':d=>{play('trigger',{gain:.6,rate:1.12+.06*(d.chain||0)});quiet(.35);lead=null;flourish(1,[['glint',{gain:.6}]]);duck(.35,1.5)},
+    'trinket.break':()=>{play('weight-dark',{rate:1.5});coin({pile:20,last:true,wait:.05,gain:.8});duck(.3,1.6)},
+    'candle.out':()=>play('candle-out',{vary:.05,gap:.1}),
+    mute:d=>mute(d.on)};
+  const tune=()=>scoring&&lead?.rank===1&&age()<1.3;
+  // how long the end of a night waits, so that the total before it is heard for s seconds
+  const after=s=>Math.max(.4,lead?.rank===3?s-age():0);
+  let goal=()=>0,ending=()=>false,flying=()=>false,still=()=>false,money=()=>5;
+  const hear=(name,d={})=>{heard[name]=1;if(firing&&/^(court|effect|frame|trinket)\./.test(name))return;const f=E[name];if(f)try{f(d||{})}catch(e){console.warn('Sound',name,e)}};
+  // Called each frame with the beam: creaks where it turns back, and ticks if nobody else sends them.
+  const beam=(show,vel,b=show)=>{lean(b);if(!started)return;const s=Math.sign(vel);if(Math.abs(vel)>peak)peak=Math.abs(vel);
+    if(s&&s!==sig){if(sig&&peak>7)play('creak',{gain:lim(peak/26,.25,1),rate:lim(1.15-peak*.008,.8,1.15),vary:.06,gap:.5});sig=s;peak=0}
+    const w=Math.round(show);if(w!==whole){whole=w;if(!heard['needle.tick']&&Math.abs(vel)>.8)E['needle.tick']({v:w,speed:lim(Math.abs(vel)/20,0,1)})}};
+  // ---- Start, mute, volume
+  const wake=()=>{if(started&&!muted&&!document.hidden&&ac.state!=='running')ac.resume().catch(()=>{})};
+  const start=()=>{boot();if(started)return wake();started=true;ac.resume?.().catch(()=>{});for(const k of['pointerdown','keydown','touchend'])addEventListener(k,wake,{passive:true});
+    document.addEventListener('visibilitychange',()=>document.hidden?ac.suspend():wake());
+    get('room','sfx/room.mp3').then(()=>{loop('room',bus.room,LOOPS.room)?.start(0,.1);to(bus.room.gain,vol.room,3)});startMusic()};
+  const mute=on=>{muted=!!on;if(!ac)return;to(bus.master.gain,muted?0:vol.master,.12);if(muted)tension(0);else wake()};
+  const setVolume=v=>{Object.assign(vol,v);if(!bus)return;for(const k of['sfx','music','room'])to(bus[k].gain,vol[k],.1);if(!muted)to(bus.master.gain,vol.master,.1)};
+  return{hear,play,start,mute,lean,beam,setVolume,load,loadMusic,rest,want,stir,events:Object.keys(E),files:FILES,failed,get goal(){return goal},set goal(f){goal=f},set ending(f){ending=f},set flying(f){flying=f},set still(f){still=f},set money(f){money=f},get context(){return ac},get buffers(){return buf},get bus(){return bus},get tense(){return!!tense},stop(){for(const v of live)v.stop(.15);lead=null;tension(0)}}}
+
+// The part the game loads.
+export default async ctx=>{
+  const s=createSound();ctx.own?.add('sound');s.goal=()=>ctx.state?.()?.goal??0;s.still=()=>!!ctx.still;s.flying=()=>!!ctx.coins&&!ctx.still;s.money=()=>ctx.state?.()?.lire??5;
+  import('../rules.js').then(({per})=>{s.ending=()=>{const S=ctx.state();return S.ph==='won'||S.ph==='lost'||S.cl===per(S)-1}}).catch(()=>{});
+  s.mute(ctx.muted?.()??false);s.load();
+  // the tunes of the Majors you own or are offered
+  const tunes=()=>{const S=ctx.state?.();if(S)for(const c of[...Object.values(S.all||{}),...(S.offer||[]),...(S.shop?.cards||[]).map(q=>q?.c)])if(c?.m)s.want('major-'+c.m)};
+  ctx.on('*',(data,name)=>{s.stir();s.hear(name,data);if(/^(game.start|client.in|offer|shop|major.hang)/.test(name))setTimeout(tunes,300)});
+  const skip='#begin,#keys button,#offer .cap,#offer .none,#snd,[data-buy],[data-sell],[data-use],[data-do=roll],[data-do=burn]';
+  ctx.stage?.addEventListener('click',e=>{const b=e.target.closest?.('button');if(b&&!b.matches(skip))s.hear('ui.click')});
+  window.tarottleSound=s;
+  return{update(){const q=ctx.scales?.();if(q)s.beam(q.show,q.vel,ctx.state?.()?.ph==='play'?q.show:0)}}};
