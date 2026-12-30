@@ -1,0 +1,70 @@
+// Effects for juice.js, drawn by the Lantern engine. Same names as the game's juice/fx.js, so juice.js runs unchanged.
+export const makeSparks=T=>({add:p=>T.sparks.add(p),hush(d=.35){T.sparks.hush(d)},count:0,update(dt){this.count=T.sparks.step(dt)}});
+const RING='void main(){float t=P1.x,r=length(vQ),e=1.-pow(1.-t,3.),w=.16*(1.-t)+.015;float a=smoothstep(w,0.,abs(r-e*.92))+.07*smoothstep(e,0.,r)*(1.-t);o=vec4(P0.rgb*P0.rgb*a*2.6*(1.-t)*(1.-t),0.);}';
+export const makeRings=(T,scene)=>{const geo=new T.PlaneGeometry(2,2),pool=Array.from({length:8},()=>{const m=new T.Mesh(geo,new T.EffectMaterial({fragment:RING,depthTest:false}));m.visible=false;m.renderOrder=6;scene.add(m);return{m,t:1,d:1}});let i=0;
+  return{add(x,y,z,s,c,d=.5){const p=pool[i++%pool.length];p.t=0;p.d=d;p.m.position.set(x,y,z);p.m.scale.setScalar(s);p.m.material.p0=[...c,1];p.m.visible=true},
+    update(dt){for(const p of pool)if(p.m.visible){p.t+=dt/p.d;p.m.material.p1[0]=Math.min(1,p.t);if(p.t>=1)p.m.visible=false}}}};
+const GLINT='void main(){float t=P1.x,x=vT.x*.55+vT.y*.75-(t*1.9-.3);float a=exp(-x*x*70.)*.5+exp(-x*x*900.)*.5;o=vec4(P0.rgb*P0.rgb*a*1.3*sin(min(t,1.)*3.1416),0.);}';
+export const glintMaterial=(T,c)=>{const m=new T.EffectMaterial({fragment:GLINT,flat:true,p0:[...c,1]});m.uniforms={t:{get value(){return m.p1[0]},set value(v){m.p1[0]=v}}};return m};
+// The engine can burn any lit surface: burn goes from 0 to 1
+export const burnMaterial=(T,src)=>{const m=src.clone();m.burn=1e-4;m.side=T.DoubleSide;m.userData={u:{get value(){return m.burn},set value(v){m.burn=Math.max(1e-4,v)}}};return m};
+export const overlay=(stage,still)=>{const c=document.createElement('canvas');c.id='j-over';c.setAttribute('aria-hidden','true');stage.append(c);const g=c.getContext('2d'),comets=[],bits=[];let used=false,W=0,H=0,D=1;
+  const dot=(x,y,r,col,a)=>{const q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,`rgba(255,250,235,${a})`);q.addColorStop(.3,`rgba(${col},${a*.75})`);q.addColorStop(1,`rgba(${col},0)`);g.fillStyle=q;g.fillRect(x-r,y-r,r*2,r*2)};
+  return{comet(a,b,d,col,s=1){const dx=b[0]-a[0],dy=b[1]-a[1],k=(Math.random()<.5?-1:1)*(.12+Math.random()*.22);comets.push({a,b,m:[(a[0]+b[0])/2-dy*k,(a[1]+b[1])/2+dx*k],t:0,d,col,s,tail:[]})},
+    pop(p,n,col){if(still)return;for(;n--;){const a=Math.random()*6.283,v=60+Math.random()*300;const o=8+Math.random()*26;bits.push({x:p[0]+Math.cos(a)*o*1.6,y:p[1]+Math.sin(a)*o,vx:Math.cos(a)*v,vy:Math.sin(a)*v-60,t:0,d:.3+Math.random()*.5,col,r:2+Math.random()*4})}},
+    update(dt){if(!comets.length&&!bits.length){if(used){g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);used=false}return}
+      const d=Math.min(2,devicePixelRatio||1);if(W!==stage.clientWidth||H!==stage.clientHeight||D!==d){W=stage.clientWidth;H=stage.clientHeight;D=d;c.width=W*D;c.height=H*D}
+      used=true;g.setTransform(D,0,0,D,0,0);g.clearRect(0,0,W,H);g.globalCompositeOperation='lighter';
+      for(let i=comets.length;i--;){const q=comets[i];q.t+=dt/q.d;const t=Math.min(1,q.t)**1.5,u=1-t;if(q.t<1)q.tail.unshift([u*u*q.a[0]+2*u*t*q.m[0]+t*t*q.b[0],u*u*q.a[1]+2*u*t*q.m[1]+t*t*q.b[1]]);if(q.tail.length>9||q.t>=1)q.tail.pop();if(q.t>=1&&!q.tail.length){comets.splice(i,1);continue}q.tail.forEach(([x,y],j)=>dot(x,y,(17-j*1.4)*q.s,q.col,.95-j*.1))}
+      for(let i=bits.length;i--;){const q=bits[i];q.t+=dt/q.d;if(q.t>=1){bits.splice(i,1);continue}q.vy+=520*dt;q.vx*=Math.exp(-dt*2);q.x+=q.vx*dt;q.y+=q.vy*dt;dot(q.x,q.y,q.r*2.2*(1-q.t*.5),q.col,1-q.t)}
+      g.globalCompositeOperation='source-over'}}};
+// The title's metal is lit by a candle that follows the mouse or a finger, and drifts when there is none. ui/logo.webp holds the title in weak light, its slopes, heights and metals. It loads once the game is ready; until then, without WebGL and with reduced motion the still picture stands. All of it goes when play begins. The native app has its own version, as for overlay above.
+{const W=1000,H=154,P=34,VS=`#version 300 es
+in vec2 a;out vec2 p;uniform vec4 box;void main(){p=vec2(mix(box.x,box.z,a.x),mix(box.y,box.w,a.y));gl_Position=vec4(a.x*2.-1.,1.-a.y*2.,0.,1.);}`,
+FS=`#version 300 es
+precision highp float;in vec2 p;out vec4 o;uniform sampler2D M,S;uniform vec3 L;uniform float I,F;
+const vec2 Z=vec2(1000.,154.);const float A=539.;
+vec3 strip(float y,vec2 q){q=clamp(q,vec2(.5),Z-.5);return texture(M,vec2(q.x/Z.x,(y+q.y)/A)).rgb;}
+float low(float x,vec2 q){q=clamp(q,vec2(1.),Z-1.);return texture(M,vec2((x+q.x*.5)/Z.x,(462.+q.y*.5)/A)).r;}
+float high(vec2 q){return low(0.,q)*32.8-9.4;}
+float cover(vec2 q,float l){vec2 e=step(vec2(0.),q)*step(q,Z);return textureLod(S,q/Z,l).a*e.x*e.y;}
+float ggx(float h,float a){a*=a;float d=h*h*(a-1.)+1.;return a/(3.1416*d*d);}
+void main(){
+  float a=cover(p,0.);vec3 T=L-vec3(p,0.);
+  // the shadow on the cloth falls away from the flame
+  vec2 off=-normalize(vec3(T.xy,150.)).xy*13.+vec2(0.,2.),q=p-off;float sh=0.;
+  for(int i=0;i<4;i++){float t=float(i)*1.571+.8;sh+=cover(q+vec2(cos(t),sin(t))*4.,2.);}sh*=.25*.72;
+  vec3 c=vec3(0.);
+  if(a>.003){
+    vec2 s=vec2(strip(154.,p).r,strip(308.,p).r)*2.-1.;s*=step(vec2(.012),abs(s));vec3 n=normalize(vec3(s.x,-s.y,sqrt(max(.03,1.-dot(s,s)))));
+    float z=high(p),m=low(500.,p),gold=smoothstep(.6,.9,m),metal=smoothstep(.2,.45,m);
+    vec3 l=L-vec3(p,z);float d=length(l);l/=d;vec3 h=normalize(l+vec3(0.,0.,1.));
+    float nl=max(dot(n,l),0.),nh=max(dot(n,h),0.),lit=1.;
+    for(int i=1;i<9;i++){float t=float(i)*4.5;vec3 r=vec3(p,z+.6)+l/max(length(l.xy),.35)*t;lit=min(lit,1.-clamp((high(r.xy)-r.z)/(1.2+t*.12),0.,1.));}
+    float fall=I/(1.+d*d/75000.);
+    vec3 b=strip(0.,p);b*=b;b=mix(b,dot(b,vec3(.5,.4,.1))*vec3(1.5,.74,.2),.65*gold);vec3 f=mix(vec3(.045),mix(vec3(.72,.76,.86),vec3(1.,.6,.16),gold),metal);
+    float spec=ggx(nh,.30)*.55+ggx(nh,.55)*.9;
+    vec3 fire=vec3(1.,.80,.52);
+    c=b*(F+fall*.55*nl*lit)+f*fire*spec*nl*lit*fall*1.15+b*(1.-metal)*nl*lit*fall*1.6;
+    c=c/(1.+max(c.r,max(c.g,c.b))*.22);c=sqrt(clamp(c,0.,1.));}
+  o=vec4(c*a,a+(1.-a)*sh);}`;
+const start=async(img,cover)=>{const map=new Image();map.src='ui/logo.webp';await Promise.all([map.decode(),img.decode()]);if(cover.hidden)return;
+  const c=document.createElement('canvas'),g=c.getContext('webgl2',{alpha:true,antialias:false,depth:false,stencil:false});if(!g)return;
+  const pr=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,VS],[g.FRAGMENT_SHADER,FS]]){const q=g.createShader(t);g.shaderSource(q,s);g.compileShader(q);g.attachShader(pr,q)}g.linkProgram(pr);if(!g.getProgramParameter(pr,g.LINK_STATUS))return console.warn('logo',g.getProgramInfoLog(pr),...g.getAttachedShaders(pr).map(q=>g.getShaderInfoLog(q)));g.useProgram(pr);
+  const u=n=>g.getUniformLocation(pr,n),tex=(i,k,mip)=>{g.activeTexture(g.TEXTURE0+k);g.bindTexture(g.TEXTURE_2D,g.createTexture());g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,i);if(mip)g.generateMipmap(g.TEXTURE_2D);for(const[a,b]of[[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE],[g.TEXTURE_MIN_FILTER,mip?g.LINEAR_MIPMAP_LINEAR:g.LINEAR]])g.texParameteri(g.TEXTURE_2D,a,b)};
+  tex(map,0);tex(img,1,true);g.uniform1i(u('M'),0);g.uniform1i(u('S'),1);g.uniform4f(u('box'),-P,-P,W+P,H+P);
+  g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),g.STATIC_DRAW);const at=g.getAttribLocation(pr,'a');g.enableVertexAttribArray(at);g.vertexAttribPointer(at,2,g.FLOAT,false,0,0);
+  const uL=u('L'),uI=u('I'),uF=u('F'),h1=img.parentNode,l=[W/2,-60,120];let to=null,t=0,last=0,on=0,raf=0,alive=true;
+  h1.style.position='relative';c.setAttribute('aria-hidden','true');c.style.cssText='position:absolute;pointer-events:none';
+  const fit=()=>{const k=img.offsetWidth/W,r=Math.min(2,devicePixelRatio||1);c.style.left=img.offsetLeft-P*k+'px';c.style.top=img.offsetTop-P*k+'px';c.style.width=(W+2*P)*k+'px';c.style.height=(H+2*P)*k+'px';c.width=Math.round((W+2*P)*k*r);c.height=Math.round((H+2*P)*k*r);g.viewport(0,0,c.width,c.height)};
+  // where the pointer is, in the picture's own pixels; from far off the flame stays near enough to light the letters
+  const move=e=>{const r=img.getBoundingClientRect(),k=W/r.width,y=(e.clientY-r.top)*k-H/2;to=[Math.max(-160,Math.min(W+160,(e.clientX-r.left)*k)),H/2+190*Math.tanh(y/190)]},gone=e=>{if(e.type!=='pointerup'||e.pointerType!=='mouse')to=null};
+  const draw=()=>{const f=1+.05*Math.sin(t*9.1)*Math.sin(t*3.7)+.03*Math.sin(t*17.3),k=on*on*(3-2*on);g.uniform3f(uL,...l);g.uniform1f(uI,2.6*f*k);g.uniform1f(uF,.95-.52*k);g.drawArrays(g.TRIANGLE_STRIP,0,4)};
+  const tick=now=>{raf=requestAnimationFrame(tick);const gap=(now-last)/1000;if(!to&&gap<.03&&on>=1)return;const dt=Math.min(.1,gap);last=now;t+=dt;on=Math.min(1,on+dt/.9);
+    const go=to||[W/2+430*Math.sin(t*.55),H/2-20+70*Math.sin(t*.83+1)],k=1-Math.exp(-dt*(to?11:1.6));l[0]+=(go[0]-l[0])*k;l[1]+=(go[1]-l[1])*k;l[2]=95;draw()};
+  const EV=[['pointermove',move],['pointerdown',move],['pointerup',gone],['pointercancel',gone]],end=()=>{if(!alive)return;alive=false;cancelAnimationFrame(raf);for(const[n,f]of EV)removeEventListener(n,f,true);document.documentElement.removeEventListener('pointerleave',gone);size.disconnect();seen.disconnect();c.remove();img.style.opacity='';g.getExtension('WEBGL_lose_context')?.loseContext()};
+  const size=new ResizeObserver(()=>{if(img.offsetWidth){fit();draw()}}),seen=new MutationObserver(()=>{if(cover.hidden)end()});
+  fit();draw();h1.append(c);img.style.opacity=0;size.observe(img);seen.observe(cover,{attributes:true,attributeFilter:['hidden']});c.addEventListener('webglcontextlost',end);for(const[n,f]of EV)addEventListener(n,f,{capture:true,passive:true});document.documentElement.addEventListener('pointerleave',gone);last=performance.now();raf=requestAnimationFrame(tick);
+  window.logo={at(x,y,q=0){cancelAnimationFrame(raf);l[0]=x;l[1]=y;t=q;on=1;draw();g.finish()},end}};
+const img=document.querySelector('h1 .logo'),cover=document.querySelector('#cover');
+if(img&&cover&&!matchMedia('(prefers-reduced-motion:reduce)').matches){const wait=()=>cover.hidden?0:window.ready?start(img,cover).catch(e=>console.warn('logo',e)):setTimeout(wait,200);wait()}}
