@@ -1,0 +1,70 @@
+// The 66 Majors crossed with a Page (p), Knight (k) or Queen (q): [Major, rank, suit, name, theme, text]. # is the amount in V. Draft, not in the game.
+export const CARDS=`
+fool|p|w|The Runaway|Never stays|Each played card: +# points.\\nAfter each client it runs back into your deck.
+fool|k|w|The Daredevil|Loves a near miss|Exactly 3 off counts as on the target.
+fool|q|c|The Jester|Plays every part|For each client: copies another Major you own, at random.
+magician|p|p|The Apprentice|Watches, then does it|After one client: becomes a copy of the Major on its left.
+magician|k|s|The Escape Artist|Always gets away|The first pinned card you lay scores 4 times, then goes back to its slot.
+magician|q|c|The Illusionist|Makes you see double|The pinned cards beside her score 3 times.
+priestess|p|c|The Novice|Owns nothing|You have no trinkets: each played card +# points.
+priestess|k|s|The Oathkeeper|Keeps a vow of restraint|Each played card: +# points for each time you turned down a new card this run.
+priestess|q|c|The Dreamer|Sees what might have been|The cards left in your last hand count as played cards.
+empress|p|p|The Gardener|Waters it every day|Each card beside it grows by # points.
+empress|k|p|The Harvester|Cuts what others grew|Your most grown played card loses its growth.\\nEach played card: +# points for each point it lost.
+empress|q|c|The Matriarch|Family first|For each pair of equal scale cards: the Major on her left goes again.
+emperor|p|s|The Usurper|Kills for the throne|Pin it over a Major: destroy that Major and keep its effect for the run.
+emperor|k|s|The General|Keeps ranks|Your last three scale cards, none lower than the one before: each scale card scores twice.
+emperor|q|s|The Diplomat|Welcome on both sides|The target also counts on the other side of the scales.
+hierophant|p|c|The Chorister|Sings in unison|Each card in your longest streak scores as much as the best one in it.
+hierophant|k|w|The Crusader|Tolerates one side only|Your first scale card picks light or dark. Destroy your lowest scale card of the other side.\\nIf you do: each other played card +# points.
+hierophant|q|s|The Confessor|Forgives your misses|Each played card: +# points for each step you finish off the target, up to 3.
+lovers|p|c|The Go-Between|Carries letters|Your first and last scale cards: each also gets the other’s points, twice.
+lovers|k|c|The Rival|Fights for love|Destroy the second highest of your scale cards.\\nIf you do: the highest scores # times.
+lovers|q|c|The Matchmaker|Pairs people up|Your first and last scale cards are equal: each card between them scores 4 times.
+chariot|p|w|The Stowaway|Rides along unseen|While it’s in your deck, not pinned: each played card +# points.
+chariot|k|w|The Racer|Overtakes everyone|Each time the scales pass the target: each played card +# points.
+chariot|q|s|The Navigator|Corrects the course|You are off the target after your last card: lay one more.
+strength|p|w|The Cub|Eats and grows|Destroys your lowest scale card.\\nEach played card: +# points for each point it has eaten this run.
+strength|k|w|The Champion|Defends a title|Your best card is the same one as for your last client: it scores # times.
+strength|q|w|The Tamer|Makes big ones gentle|Cards of 6 or more move the scales half as far.\\nEach played one: +# points.
+hermit|p|s|The Night Watch|Looks for new faces|Each played card you haven’t played yet tonight scores twice.
+hermit|k|w|The Wanderer|Never stays in one place|The Major on its right goes again.\\nAfter each client it moves one slot to the right.
+hermit|q|p|The Recluse|Wants no neighbours|Nothing is pinned beside her: each played card +# points.
+wheel|p|p|The Dicer|Rolls for everything|Rolls a die for each client.\\n4 or more: the Major that gave the most points goes again.
+wheel|k|p|The High Roller|One more toss|Tosses a coin.\\nHeads: the Major on his left goes again and he tosses again.\\nTails: you lose # lire.
+wheel|q|c|The Palm Reader|Names your number|Names a number you own for each client.\\nIf you play it: the Majors on both sides of her go again.
+justice|p|s|The Clerk|Balances the books|Each time the scales come back to the middle: each played card +# points.
+justice|k|s|The Executioner|Shares out the estate|Destroy your best-scoring scale card.\\nIf you do: each other played card gets half its points.
+justice|q|s|The Arbiter|Leaves nobody behind|Each played card scores at least half as much as your best one.
+hanged|p|w|The Acrobat|Does it upside down|Light cards move the scales dark, dark ones light.\\nEach played card: +# points.
+hanged|k|c|The Martyr|Works for nothing|Clients pay you nothing.\\nEach played card: +# points.
+hanged|q|p|The Spider|Sits and waits|Each pinned card grows by # points for the run.
+death|p|s|The Ghost|Won’t leave|The last three cards you destroyed count as played cards.
+death|k|s|The Pale Rider|Takes one each time|Destroy the top card of your deck.\\nIf you do: each played card gets its number as points.
+death|q|p|The Heiress|Gains from every funeral|Destroy your lowest scale card.\\nEach time a card is destroyed: your highest played card grows by # times its number.
+temperance|p|c|The Cupbearer|Spills nothing|Half your points over a night’s target count for the next night.
+temperance|k|w|The Rope Walker|One careful step at a time|The scales never pass the target: the Major that gave the most points goes again.
+temperance|q|p|The Alchemist|Melts two into one|Your last two scale cards are equal: they become one card worth both.
+devil|p|w|The Imp|Has its hand in your purse|Steals 1 lira for each client.\\nEach played card: +# points for each lira it has stolen.
+devil|k|p|The Debtor|Buys now, pays later|You can owe up to 10 lire.\\nYou owe 5 lire or more: the Major on his left goes again.
+devil|q|c|The Enchantress|Nobody gets away|The scales stop at the middle instead of crossing it.\\nEach time they stop there: the Major on her left goes again.
+tower|p|w|The Spark|Jumps from card to card|Strikes a played card at random: +# points.\\nEach strike has an even chance of another.
+tower|k|w|The Arsonist|Burns what you built|Destroy your highest scale card.\\nIf you do: the Major on his left goes again, twice.
+tower|q|p|The Architect|Builds a bigger house|You can own 2 more trinkets.\\nEach played card: +# points for each trinket you have.
+star|p|s|The Stargazer|Finds a new star|Each scale card that lands on the target grows by # points for the run.
+star|k|p|The Pathfinder|Knows the short way|Your 1s and 2s take the scales straight to the target.
+star|q|c|The Muse|Makes everyone better|Each time an effect gives a card points: # more.
+moon|p|c|The Sleepwalker|Goes by feel|The cards in your hand show only their suit.\\nEach scale card laid after one of its own suit scores 3 times.
+moon|k|s|The Werewolf|Waits for the full moon|The last client of each night: each played card scores # times.
+moon|q|c|The Tide|Pulls at everything|After each card, the scales move 2 steps closer to the target.
+sun|p|p|The Sunflower|Turns to the light|Each card laid while the scales lean to its own side: +# points.
+sun|k|w|The Show-Off|Sticks the landing|Your last scale card lands on the target: it scores # times.
+sun|q|p|The Sundial|Counts the hours|Your first scale card: +# points, the second twice that, up to 5 times for the fifth.
+judgement|p|w|The Bugler|Answers the call|Another Major went again before it: the first Major on your wall goes again.
+judgement|k|p|The Grave Robber|Digs up treasure|Each played card: the number of your highest destroyed card, # times, as points.
+judgement|q|c|The Pardoner|One last chance|You miss a night’s target: destroy her and play on.
+world|p|p|The Explorer|Wants to see it all|Each played card: +# point for each different number you have played this run.
+world|k|s|The Mapmaker|Fills in the blanks|Each played card: +# point for each step of the scales you have stopped on this run.
+world|q|w|The Ringmaster|Calls every act back|Two different Majors went again before her: each goes again once more.
+`.trim().split('\n').map(l=>{const[m,r,s,n,h,t]=l.split('|');return{m,r,s:'wcsp'.indexOf(s),n,h,t:t.replaceAll('\\n','\n')}});
+export const RANK={p:'Page',k:'Knight',q:'Queen'};
